@@ -17,8 +17,8 @@
 */5 * * * * sudo -u www-data    php /usr/local/aspen-discovery/docker/files/cron/checkBackgroundProcessesDocker.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
 
 #   Regular extracts that don't need to run continuously 
-*/5 * * * * sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/runJavaProcess.php {sitename} oai_indexer >/proc/1/fd/1 2>/proc/1/fd/2
-*/5 * * * * sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/runJavaProcess.php {sitename} reindexer nightly >/proc/1/fd/1 2>/proc/1/fd/2
+0 2 * * *   sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/runJavaProcess.php {sitename} oai_indexer >/proc/1/fd/1 2>/proc/1/fd/2
+0 2 * * *   sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/runJavaProcess.php {sitename} reindexer nightly >/proc/1/fd/1 2>/proc/1/fd/2
 
 #   New York Times Best seller Lists Updating 
 15 7 * * 5  sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/updateNYTLists.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
