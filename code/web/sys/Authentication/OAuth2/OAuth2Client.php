@@ -1,6 +1,7 @@
 <?php
 require_once ROOT_DIR . '/sys/DB/DataObject.php';
 require_once ROOT_DIR . '/sys/UserAccount.php';
+require_once ROOT_DIR . '/sys/Authentication/OAuth2/RateLimiter/OAuth2RateLimiter.php';
 
 class OAuth2Client extends DataObject {
 	public $__table = 'oauth2_clients';
@@ -12,6 +13,8 @@ class OAuth2Client extends DataObject {
 	protected $scopes;
 	protected $redirect_uri;
 	protected $is_active;
+	protected $rate_limit_requests;
+	protected $rate_limit_window;
 	protected $created_by;
 	protected $created_date;
 	protected $last_modified;
@@ -24,6 +27,7 @@ class OAuth2Client extends DataObject {
 		}
 
 		$scopesOptions = self::getScopeOptions();
+		$rateLimitNote = 'Set both for a custom limit, or leave both as 0 to use the default limit of each API (' . OAuth2RateLimiter::DEFAULT_API_REQUESTS . ' requests per ' . OAuth2RateLimiter::DEFAULT_API_WINDOW . ' seconds)';
 
 		$structure = [
 			'id' => [
@@ -98,6 +102,27 @@ class OAuth2Client extends DataObject {
 				'description' => 'Whether this client is currently active',
 				'default' => true,
 			],
+			'rate_limit_requests' => [
+				'property' => 'rate_limit_requests',
+				'type' => 'integer',
+				'label' => 'Rate Limit Requests',
+				'description' => 'The number of API requests this client may make to each API per rate limit window',
+				'note' => $rateLimitNote,
+				'min' => 0,
+				'default' => 0,
+				'hideInLists' => true,
+				'serverValidation' => 'validateRateLimit',
+			],
+			'rate_limit_window' => [
+				'property' => 'rate_limit_window',
+				'type' => 'integer',
+				'label' => 'Rate Limit Window (seconds)',
+				'description' => 'The length of the rate limit window in seconds',
+				'note' => $rateLimitNote,
+				'min' => 0,
+				'default' => 0,
+				'hideInLists' => true,
+			],
 			'created_by' => [
 				'property' => 'created_by',
 				'type' => 'label',
@@ -142,7 +167,46 @@ class OAuth2Client extends DataObject {
 	function getNumericColumnNames(): array {
 		return [
 			'id',
+			'rate_limit_requests',
+			'rate_limit_window',
 			'created_by'
+		];
+	}
+
+	/**
+	 * A custom limit needs both values; 0 in both keeps the default limit of each API.
+	 */
+	public function validateRateLimit(): array {
+		$requests = (int)$this->rate_limit_requests;
+		$window = (int)$this->rate_limit_window;
+		if ($requests >= 0 && $window >= 0 && ($requests > 0) === ($window > 0)) {
+			return [
+				'validatedOk' => true,
+				'errors' => [],
+			];
+		}
+		return [
+			'validatedOk' => false,
+			'errors' => [
+				translate([
+					'text' => 'Set both Rate Limit Requests and Rate Limit Window for a custom limit, or leave both as 0 to use the default limit of each API.',
+					'isAdminFacing' => true,
+				]),
+			],
+		];
+	}
+
+	/**
+	 * The rate limit set for this client, or null when it uses the default limit of each API.
+	 */
+	public function getRateLimit(): ?array {
+		if (empty($this->rate_limit_requests) || empty($this->rate_limit_window)) {
+			return null;
+		}
+		return [
+			'requests' => (int)$this->rate_limit_requests,
+			'window' => (int)$this->rate_limit_window,
+			'description' => 'Client rate limit',
 		];
 	}
 
