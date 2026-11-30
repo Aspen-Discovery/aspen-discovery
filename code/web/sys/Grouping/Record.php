@@ -179,7 +179,7 @@ class Grouping_Record {
 			}
 			$this->_statusInformation->addHoldableCopies($item->numCopies);
 		}
-		if ($item->bookable && $item->libraryOwned) {
+		if ($item->bookable) {
 			$this->_bookable = true;
 		}
 

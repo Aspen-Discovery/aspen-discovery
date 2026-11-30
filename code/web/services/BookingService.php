@@ -22,7 +22,7 @@ class BookingService {
 		require_once ROOT_DIR . '/sys/LibraryLocation/Location.php';
 
 		$bookable = array_filter($copies, function ($item) use ($patronLibraryId): bool {
-			if (empty($item['bookable']) || empty($item['isLibraryItem']) || empty($item['locationCode'])) {
+			if (empty($item['bookable']) || empty($item['locationCode'])) {
 				return false;
 			}
 			$owningLibrary = Location::getLibraryForCode($item['locationCode']);
