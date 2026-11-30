@@ -27,7 +27,7 @@ class FirebaseSetting extends DataObject {
 	static function getSettingsForLibrary(?Library $library): FirebaseSetting | null {
 		if ($library == null || empty($library->firebaseSettingId) || $library->firebaseSettingId == -1) {
 			global $logger;
-			$logger->log("No Firebase settings found for library or no library found", Logger::LOG_ERROR);
+			$logger->log("No Firebase settings found for library or no library found", Logger::LOG_DEBUG);
 			return null;
 		}
 		return self::getSettingsById($library->firebaseSettingId);
@@ -193,15 +193,26 @@ class FirebaseSetting extends DataObject {
 
 	public function update(string $context = '') : int|bool {
 		$ret = parent::update();
-		if ($ret !== FALSE) {
+		if ($ret !== false) {
 			$this->saveLibraries();
 		}
-		return true;
+		return $ret;
 	}
 
 	public function insert(string $context = '') : int|bool {
 		$ret = parent::insert();
-		if ($ret !== FALSE) {
+		if ($ret !== false) {
+			$this->saveLibraries();
+		}
+		return $ret;
+	}
+
+	public function delete(bool $useWhere = false, bool $hardDelete = false) : bool|int {
+		$ret = parent::delete($userWhere, $hardDelete);
+		if ($ret !== false)
+		{
+			// make sure libraries are no longer pointing at this old value
+			$this->_libraries = [];
 			$this->saveLibraries();
 		}
 		return $ret;

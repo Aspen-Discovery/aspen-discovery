@@ -41,8 +41,8 @@ function getUpdates26_12_00(): array {
 					vapidKey varchar(100) NOT NULL,
 					serviceAccount TEXT
 				) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;",
-				"ALTER TABLE library ADD COLUMN firebaseSettingId int(11) DEFAULT -1",
-				"ALTER TABLE user_notification_tokens ADD COLUMN firebaseSettingId int(11) DEFAULT -1",
+				"ALTER TABLE library ADD COLUMN IF NOT EXISTS firebaseSettingId int(11) DEFAULT -1",
+				"ALTER TABLE user_notification_tokens ADD COLUMN IF NOT EXISTS firebaseSettingId int(11) DEFAULT -1",
 				"INSERT IGNORE into `permissions` (name, sectionName, requiredModule, weight, description) VALUES ('Administer Firebase Settings','Aspen Progressive Web Application(PWA)', 'Aspen Progressive Web Application(PWA)', 11, 'Controls if the user can change Firebase Settings used for Aspen Progressive Web Application(PWA) notifications.');",
 				"INSERT IGNORE INTO role_permissions (roleId, permissionId)
 					SELECT rp.roleId, (SELECT id FROM permissions WHERE name = 'Administer Firebase Settings')

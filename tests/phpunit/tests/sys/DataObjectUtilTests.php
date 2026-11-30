@@ -16,7 +16,7 @@ class MockDataObject extends \DataObject {
 }
 
 class DataObjectUtilTests extends TestCase {
-    private array $property = [
+	private array $property = [
 		'property' => 'fileContents',
 		'type' => 'file',
 		'readContents' => true,
@@ -44,13 +44,13 @@ class DataObjectUtilTests extends TestCase {
 		}
 	}
 
-    private function createObject(): MockDataObject {
+	private function createObject(): MockDataObject {
 		$object = new MockDataObject();
 		$object->fileContents = 'existing';
 		return $object;
 	}
 
-    private function uploadFile(string $name, string $contents, int $error = UPLOAD_ERR_OK): void {
+	private function uploadFile(string $name, string $contents, int $error = UPLOAD_ERR_OK): void {
 		$tmpName = tempnam(sys_get_temp_dir(), 'aspen_test_');
 		file_put_contents($tmpName, $contents);
 		$this->tempFiles[] = $tmpName;
@@ -63,11 +63,11 @@ class DataObjectUtilTests extends TestCase {
 		];
 	}
 
-    private function process(MockDataObject $object): void {
+	private function process(MockDataObject $object): void {
 		\DataObjectUtil::processProperty($object, $this->property, null);
 	}
 
-    public function testRemoveCheckboxClearsValue(): void {
+	public function testRemoveCheckboxClearsValue(): void {
 		$object = $this->createObject();
 		$_REQUEST['removefileContents'] = 'on';
 		$this->uploadFile('account.json', '{"new":true}');
@@ -75,13 +75,13 @@ class DataObjectUtilTests extends TestCase {
 		$this->assertSame('', $object->fileContents);
 	}
 
-    public function testMissingFileKeepsExistingValue(): void {
+	public function testMissingFileKeepsExistingValue(): void {
 		$object = $this->createObject();
 		$this->process($object);
 		$this->assertSame('existing', $object->fileContents);
 	}
 
-    public function testNoFileChosenKeepsExistingValue(): void {
+	public function testNoFileChosenKeepsExistingValue(): void {
 		$object = $this->createObject();
 		$this->uploadFile('', '', UPLOAD_ERR_NO_FILE);
 		$this->process($object);

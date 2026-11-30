@@ -14,7 +14,7 @@ class UserNotificationToken extends DataObject {
 	public $firebaseSettingId;
 
 	function getNumericColumnNames(): array {
-		return ['id, userId, notifySavedSearch, notifyCustom, notifyAccount, onboardAppNotifications, firebaseSettingId'];
+		return ['id', 'userId', 'notifySavedSearch', 'notifyCustom', 'notifyAccount', 'onboardAppNotifications', 'firebaseSettingId'];
 	}
 
 	public static function deleteToken($token): bool {
