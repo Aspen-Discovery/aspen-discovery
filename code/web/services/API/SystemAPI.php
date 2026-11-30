@@ -532,16 +532,12 @@ class SystemAPI extends AbstractAPI {
 					$this->$sql($updateToRun);
 				} elseif (function_exists($sql)) {
 					$sql($updateToRun);
+					$updateOk = !isset($updateToRun['success']) || $updateToRun['success'];
 				} else {
 					if (!$this->runSQLStatement($updateToRun, $sql)) {
 						$updateOk = false;
 						break;
 					}
-				}
-				//if the update has a success value and it is false  we change $updateOk to false
-				if(array_key_exists("success", $updateToRun) && $updateToRun["success"] === false)
-				{
-					$updateOk = false;
 				}
 			}
 			if ($updateOk) {
