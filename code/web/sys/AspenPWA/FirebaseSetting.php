@@ -152,6 +152,7 @@ class FirebaseSetting extends DataObject {
 				'required' => false,
 				'hideInLists' => true,
 				'serverValidation' => 'validateServiceAccount',
+				'trackHistory' => DataObject::HISTORY_CHANGED_ONLY,
 			],
 			'libraries' => [
 				'property' => 'libraries',
