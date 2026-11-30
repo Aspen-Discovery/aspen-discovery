@@ -18,14 +18,22 @@ class BookingService {
 		$booking->insert();
 	}
 
-	public static function filterBookableForPlacement(array $copies): array {
+	public static function filterBookableForPlacement(array $copies, ?int $patronLibraryId): array {
 		require_once ROOT_DIR . '/sys/LibraryLocation/Location.php';
-		$bookable = array_filter($copies, function ($item): bool {
+
+		$bookable = array_filter($copies, function ($item) use ($patronLibraryId): bool {
 			if (empty($item['bookable']) || empty($item['isLibraryItem']) || empty($item['locationCode'])) {
 				return false;
 			}
 			$owningLibrary = Location::getLibraryForCode($item['locationCode']);
-			return !empty($owningLibrary) && !empty($owningLibrary->enableBookingPlacement);
+			if (empty($owningLibrary) || empty($owningLibrary->enableBookingPlacement)) {
+				return false;
+			}
+			// all users should see the booking button; it is the booking modal that we filter for.
+			if ($patronLibraryId === null) {
+				return true;
+			}
+			return (int)$owningLibrary->libraryId === $patronLibraryId;
 		});
 		return array_values($bookable);
 	}

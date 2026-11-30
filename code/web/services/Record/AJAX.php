@@ -2755,15 +2755,20 @@ class Record_AJAX extends JSON_Action {
 			return $this->failureResult('Unable to place booking', 'Bookings are not supported for this record.');
 		}
 
-		require_once ROOT_DIR . '/services/BookingService.php';
-		$bookableItems = BookingService::filterBookableForPlacement($marcRecord->getCopies());
-		if (empty($bookableItems)) {
-			return $this->failureResult('Unable to place booking', 'No bookable items found for this record.');
-		}
-
 		$user = UserAccount::getLoggedInUser();
 		if (empty($user->unique_ils_id)) {
 			return $this->failureResult('Unable to place booking', 'You need an ILS account to use this feature.');
+		}
+
+		$patronLibrary = $user->getHomeLibrary();
+		if ($patronLibrary === null) {
+			return $this->failureResult('Unable to place booking', 'Your account is not associated with a library. Please contact the library.');
+		}
+
+		require_once ROOT_DIR . '/services/BookingService.php';
+		$bookableItems = BookingService::filterBookableForPlacement($marcRecord->getCopies(), $patronLibrary->libraryId);
+		if (empty($bookableItems)) {
+			return $this->failureResult('Unable to place booking', 'Sorry, items from other libraries cannot be booked through this site. Please contact the library.');
 		}
 
 		require_once ROOT_DIR . '/sys/LibraryLocation/Location.php';

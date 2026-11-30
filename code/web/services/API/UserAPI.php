@@ -3963,8 +3963,16 @@ class UserAPI extends AbstractAPI {
 			];
 		}
 
+		$patronLibrary = $user->getHomeLibrary();
+		if ($patronLibrary === null) {
+			return [
+				'success' => false,
+				'message' => translate(['text' => 'Your account is not associated with a library. Please contact the library.', 'isPublicFacing' => true]),
+			];
+		}
+
 		require_once ROOT_DIR . '/services/BookingService.php';
-		$bookableItems = BookingService::filterBookableForPlacement($marcRecord->getCopies());
+		$bookableItems = BookingService::filterBookableForPlacement($marcRecord->getCopies(), $patronLibrary->libraryId);
 		require_once ROOT_DIR . '/sys/LibraryLocation/Location.php';
 		$location = new Location();
 		$pickupLocations = $location->getPickupBranches($user, includePlaceholder: false);
