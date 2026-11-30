@@ -208,7 +208,7 @@ class FirebaseSetting extends DataObject {
 	}
 
 	public function delete(bool $useWhere = false, bool $hardDelete = false) : bool|int {
-		$ret = parent::delete($userWhere, $hardDelete);
+		$ret = parent::delete($useWhere, $hardDelete);
 		if ($ret !== false)
 		{
 			// make sure libraries are no longer pointing at this old value
