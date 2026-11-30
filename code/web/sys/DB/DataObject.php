@@ -1232,8 +1232,8 @@ abstract class DataObject implements JsonSerializable {
 								$newValue = 'Too long to track history';
 							}
 							if ($historyMode == DataObject::HISTORY_CHANGED_ONLY) {
-								$oldValue = empty($oldValue) ? '' : 'Value hidden';
-								$newValue = empty($newValue) ? '' : 'Value hidden';
+								$oldValue = empty($oldValue) ? '' : 'Old Value hidden';
+								$newValue = empty($newValue) ? '' : 'New Value hidden';
 							}
 							$history->actionType = 2;
 							$history->objectId = $this->$primaryKey;

@@ -22,6 +22,8 @@
 		<directory suffix="Tests.php">./tests/sys/Events</directory>
 		<directory suffix="Tests.php">./tests/sys/ECommerce</directory>
 		<directory suffix="Tests.php">./tests/sys/AspenPWA</directory>
+		<directory suffix="Tests.php">./tests/sys/DB</directory>
+		<file>./tests/sys/DataObjectUtilTests.php</file>
 		<directory suffix="FinalizationTests.php">./tests</directory>
 	</testsuite>
 </phpunit>
