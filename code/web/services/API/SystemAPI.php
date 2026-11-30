@@ -538,6 +538,11 @@ class SystemAPI extends AbstractAPI {
 						break;
 					}
 				}
+				//if the update has a success value and it is false  we change $updateOk to false
+				if(array_key_exists("success", $updateToRun) && $updateToRun["success"] === false)
+				{
+					$updateOk = false;
+				}
 			}
 			if ($updateOk) {
 				$this->markUpdateAsRun($updateName);
