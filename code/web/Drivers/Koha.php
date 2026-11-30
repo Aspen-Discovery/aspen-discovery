@@ -9727,7 +9727,7 @@ class Koha extends AbstractIlsDriver {
 	 */
 	public function placeBooking(User $patron,string $itemId, string $recordId, string $startDate, string $endDate, string $pickupBranch): array {
 		$title = translate(['text' => 'Unable to place booking', 'isPublicFacing' => true]);
-		$denied = $this->denyIfActionDisabled((int)$itemId, 'enableBookingPlacement', 'Booking placement is not enabled for the library that owns this item.');
+		$denied = $this->denyIfActionDisabled($patron, (int)$itemId, 'enableBookingPlacement', 'Booking placement is not enabled for the library that owns this item.');
 		if ($denied) {
 			return $denied + ['title' => $title];
 		}
@@ -9785,6 +9785,7 @@ class Koha extends AbstractIlsDriver {
 	public function cancelBooking(User $patron, int $bookingId): array {
 		require_once ROOT_DIR . '/services/BookingService.php';
 		$denied = $this->denyBookingAction(
+			$patron,
 			BookingService::getStoredBooking($patron, $bookingId),
 			'enableBookingCancellations',
 			'Booking cancellation is not enabled for the library that owns this item.'
@@ -9812,7 +9813,7 @@ class Koha extends AbstractIlsDriver {
 	public function updateBooking(User $patron, int $bookingId, string $startDate, string $endDate, string $pickupBranch): array {
 		require_once ROOT_DIR . '/services/BookingService.php';
 		$stored = BookingService::getStoredBooking($patron, $bookingId);
-		$denied = $this->denyBookingAction($stored, 'enableBookingUpdates', 'Booking updates are not enabled for the library that owns this item.');
+		$denied = $this->denyBookingAction($patron, $stored, 'enableBookingUpdates', 'Booking updates are not enabled for the library that owns this item.');
 		if ($denied) {
 			return $denied;
 		}
@@ -9869,18 +9870,25 @@ class Koha extends AbstractIlsDriver {
 	 * own cache, which deliberately means a patron can only change a booking that has
 	 * appeared in their Aspen account.
 	 */
-	private function denyBookingAction(?Booking $booking, string $flag, string $message): ?array {
+	private function denyBookingAction(User $patron, ?Booking $booking, string $flag, string $message): ?array {
 		if ($booking === null) {
 			return ['success' => false, 'message' => translate(['text' => 'Booking not found.', 'isPublicFacing' => true])];
 		}
 
-		return $this->denyIfActionDisabled((int)$booking->itemId, $flag, $message);
+		return $this->denyIfActionDisabled($patron, (int)$booking->itemId, $flag, $message);
 	}
 
-	private function denyIfActionDisabled(?int $itemId, string $flag, string $message): ?array {
+	private function denyIfActionDisabled(User $patron, ?int $itemId, string $flag, string $message): ?array {
 		$owningLibrary = empty($itemId) ? null : ($this->getOwningLibrariesForItems([$itemId])[$itemId] ?? null);
 		if (empty($owningLibrary) || empty($owningLibrary->$flag)) {
 			return ['success' => false, 'message' => translate(['text' => $message, 'isPublicFacing' => true])];
+		}
+		$patronLibrary = $patron->getHomeLibrary();
+		if ($patronLibrary === null) {
+			return ['success' => false, 'message' => translate(['text' => 'Your account is not associated with a library. Please contact the library.', 'isPublicFacing' => true])];
+		}
+		if ((int)$owningLibrary->libraryId !== (int)$patronLibrary->libraryId) {
+			return ['success' => false, 'message' => translate(['text' => 'Sorry, bookings for items from other libraries cannot be placed or edited through this site. Please contact the library.', 'isPublicFacing' => true])];
 		}
 		return null;
 	}
