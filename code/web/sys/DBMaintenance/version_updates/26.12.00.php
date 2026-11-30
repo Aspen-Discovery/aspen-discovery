@@ -116,18 +116,27 @@ function migrateFirebaseSettingsFromPWASettings(&$update): void {
 	$copyStmt = $aspen_db->prepare("INSERT INTO firebase_settings (name, $columnList) SELECT name, $columnList FROM aspen_pwa_settings WHERE id = :id");
 	$linkLibrariesStmt = $aspen_db->prepare("UPDATE library SET firebaseSettingId = :firebaseSettingId WHERE AspenPWASettingId = :pwaSettingId");
 	$pwaSettings = $aspen_db->query("SELECT id, name, firebaseProjectID, serviceAccount FROM aspen_pwa_settings");
+	$findExistingStmt = $aspen_db->prepare("SELECT id FROM firebase_settings WHERE name = :name AND firebaseProjectID = :firebaseProjectID LIMIT 1");
 	while ($pwaSetting = $pwaSettings->fetch(PDO::FETCH_ASSOC)) {
 		if (empty(trim($pwaSetting['firebaseProjectID'] ?? '')) && empty($pwaSetting['serviceAccount'])) {
 			continue;
 		}
 		try {
-			$copyStmt->execute([':id' => $pwaSetting['id']]);
-			$firebaseSettingId = $aspen_db->lastInsertId();
+			//Reuse settings copied by an earlier run of this update that did not finish
+			$findExistingStmt->execute([
+				':name' => $pwaSetting['name'],
+				':firebaseProjectID' => $pwaSetting['firebaseProjectID'] ?? '',
+			]);
+			$firebaseSettingId = $findExistingStmt->fetchColumn();
+			if ($firebaseSettingId === false) {
+				$copyStmt->execute([':id' => $pwaSetting['id']]);
+				$firebaseSettingId = $aspen_db->lastInsertId();
+				$numCopied++;
+			}
 			$linkLibrariesStmt->execute([
 				':firebaseSettingId' => $firebaseSettingId,
 				':pwaSettingId' => $pwaSetting['id'],
 			]);
-			$numCopied++;
 		} catch (PDOException $e) {
 			$errors[] = "Could not copy Firebase settings for {$pwaSetting['name']}: " . $e->getMessage();
 		}
