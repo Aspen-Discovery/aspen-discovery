@@ -24,6 +24,7 @@ class AspenPWA_Icon extends Action {
 			http_response_code(404);
 			return;
 		}
+		http_response_code(200);
 
 		//Use the icon uploaded to the PWA settings and fall back to the theme logo
 		if (!empty($settings->icon)) {
