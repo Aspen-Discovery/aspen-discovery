@@ -2734,4 +2734,102 @@ class Record_AJAX extends JSON_Action {
 
 		return $editions;
 	}
+
+	function getBookingForm(): array {
+		$this->requireLoggedInUser(null, 'You must be logged in to place a booking. Please close this dialog and login.');
+		$this->checkRequiredParameters(['id']);
+
+		global $interface;
+
+		$recordId = $_REQUEST['id'];
+		$shortId = strpos($recordId, ':') > 0 ? explode(':', $recordId, 2)[1] : $recordId;
+
+		require_once ROOT_DIR . '/RecordDrivers/MarcRecordDriver.php';
+		$marcRecord = new MarcRecordDriver($shortId);
+		if (!$marcRecord->isValid()) {
+			return $this->failureResult('Unable to place booking', 'Record not found.');
+		}
+
+		$catalogDriver = $marcRecord->getCatalogDriver();
+		if (!$catalogDriver || !$catalogDriver->hasBookingsSupport()) {
+			return $this->failureResult('Unable to place booking', 'Bookings are not supported for this record.');
+		}
+
+		$user = UserAccount::getLoggedInUser();
+		if (empty($user->unique_ils_id)) {
+			return $this->failureResult('Unable to place booking', 'You need an ILS account to use this feature.');
+		}
+
+		$patronLibrary = $user->getHomeLibrary();
+		if ($patronLibrary === null) {
+			return $this->failureResult('Unable to place booking', 'Your account is not associated with a library. Please contact the library.');
+		}
+
+		require_once ROOT_DIR . '/services/BookingService.php';
+		$bookableItems = BookingService::filterBookableForPlacement($marcRecord->getCopies(), $patronLibrary->libraryId);
+		if (empty($bookableItems)) {
+			return $this->failureResult('Unable to place booking', 'Sorry, items from other libraries cannot be booked through this site. Please contact the library.');
+		}
+
+		require_once ROOT_DIR . '/sys/LibraryLocation/Location.php';
+		$location = new Location();
+		$pickupLocations = $location->getPickupBranches($user, includePlaceholder: false);
+
+		$interface->assign('recordId', $recordId);
+		$interface->assign('bookableItems', $bookableItems);
+		$interface->assign('pickupLocations', $pickupLocations);
+		$interface->assign('user', $user);
+
+		return [
+			'success'      => true,
+			'title'        => translate(['text' => 'Place a Booking', 'isPublicFacing' => true]),
+			'modalBody'    => $interface->fetch('Record/booking-popup.tpl'),
+			'modalButtons' => '<button class="btn btn-primary" onclick="return AspenDiscovery.Record.submitBookingForm(this);">' . translate(['text' => 'Place Booking', 'isPublicFacing' => true]) . '</button>',
+		];
+	}
+
+	/** @noinspection PhpUnused */
+	function getItemBookedDates(): array {
+		$this->requireLoggedInUser(null, 'You must be logged in to view booking availability. Please close this dialog and login.');
+		$this->checkRequiredParameters(['itemId', 'pickupBranch']);
+		require_once ROOT_DIR . '/sys/LibraryLocation/Location.php';
+		if (!Location::isValidCodeFormat($_REQUEST['pickupBranch'])) {
+			return $this->failureResult('Bookings', 'An invalid pickup location was provided.');
+		}
+
+		$user = UserAccount::getLoggedInUser();
+
+		require_once ROOT_DIR . '/services/BookingService.php';
+		$availability = BookingService::getAvailability(
+			$user,
+			(int)$_REQUEST['itemId'],
+			$_REQUEST['pickupBranch'],
+			(int)($_REQUEST['excludeBookingId'] ?? 0) ?: null
+		);
+		if (!empty($availability['availabilityUnknown'])) {
+			return $this->failureResult('Bookings', 'Bookings are not available at the moment. Please contact the library.');
+		}
+
+		return ['success' => true] + $availability;
+	}
+
+	function placeBooking(): array {
+		$this->requireLoggedInUser(null, 'You must be logged in to place a booking. Please close this dialog and login.');
+		$this->checkRequiredParameters(['id', 'itemId', 'startDate', 'endDate', 'pickupBranch']);
+		require_once ROOT_DIR . '/sys/LibraryLocation/Location.php';
+		if (!Location::isValidCodeFormat($_REQUEST['pickupBranch'])) {
+			return $this->failureResult('Unable to place booking', 'An invalid pickup location was provided.');
+		}
+
+		$user = UserAccount::getLoggedInUser();
+
+		require_once ROOT_DIR . '/services/BookingService.php';
+		return $user->placeBooking(
+			$_REQUEST['itemId'],
+			BookingService::getBareRecordId($_REQUEST['id']),
+			$_REQUEST['startDate'],
+			$_REQUEST['endDate'],
+			$_REQUEST['pickupBranch']
+		);
+	}
 }

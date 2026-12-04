@@ -2856,6 +2856,67 @@ AspenDiscovery.Account = (function () {
 			return false;
 		},
 
+		loadBookings: function () {
+			const url = Globals.path + '/MyAccount/AJAX?method=loadBookings';
+			document.body.style.cursor = 'wait';
+			$.getJSON(url, function (data) {
+				document.body.style.cursor = 'default';
+				if (data.success) {
+					$('#bookings-list').html(data.bookings);
+				} else {
+					$('#bookings-list').html(data.message);
+				}
+			}).fail(AspenDiscovery.ajaxFail);
+			return false;
+		},
+
+		updateBookingForm: function (userId, bookingId) {
+			AspenDiscovery.loadingMessage();
+			$.getJSON(Globals.path + '/MyAccount/AJAX?method=getUpdateBookingForm&userId=' + userId + '&bookingId=' + bookingId, function (data) {
+				AspenDiscovery.showMessageWithButtons(data.title, data.modalBody, data.modalButtons);
+			}).fail(AspenDiscovery.ajaxFail);
+			return false;
+		},
+
+		submitUpdateBooking: function () {
+			const form = document.getElementById('update-booking-form');
+			if (!form) return false;
+			const params = $(form).serialize();
+			AspenDiscovery.loadingMessage();
+			$.getJSON(Globals.path + '/MyAccount/AJAX?method=submitUpdateBooking&' + params, function (data) {
+				AspenDiscovery.showMessage(data.title, data.body, data.success);
+				if (data.success) {
+					AspenDiscovery.Account.loadBookings();
+				}
+			}).fail(AspenDiscovery.ajaxFail);
+			return false;
+		},
+
+		confirmCancelBooking: function (userId, bookingId) {
+			AspenDiscovery.loadingMessage();
+			$.getJSON(Globals.path + '/MyAccount/AJAX?method=confirmCancelBooking&userId=' + userId + '&bookingId=' + bookingId, function (data) {
+				AspenDiscovery.showMessageWithButtons(data.title, data.body, data.buttons);
+			}).fail(AspenDiscovery.ajaxFail);
+			return false;
+		},
+
+		cancelBooking: function (userId, bookingId) {
+			if (Globals.loggedIn) {
+				AspenDiscovery.loadingMessage();
+				$.getJSON(Globals.path + '/MyAccount/AJAX?method=cancelBooking&userId=' + userId + '&bookingId=' + bookingId, function (data) {
+					AspenDiscovery.showMessage(data.title, data.body, false, false);
+					if (data.success) {
+						AspenDiscovery.Account.loadBookings();
+					}
+				}).fail(AspenDiscovery.ajaxFail);
+			} else {
+				this.ajaxLogin(null, function () {
+					AspenDiscovery.Account.cancelBooking(userId, bookingId);
+				}, false);
+			}
+			return false;
+		},
+
 		loadReadingHistory: function (selectedUser, sort, page, showCovers, filter) {
 			var url = Globals.path + "/MyAccount/AJAX?method=getReadingHistory&patronId=" + selectedUser;
 			if (sort !== undefined) {
@@ -16268,6 +16329,7 @@ AspenDiscovery.Record = (function () {
 	// noinspection JSUnusedGlobalSymbols
 	return {
 		volumeHoldInProgress: false,
+		dateRangePicker: null,
 		showPlaceHold: function (module, source, id, volume, variationId, button, allowEditionSelection, format) {
 			if (Globals.loggedIn) {
 				document.body.style.cursor = "wait";
@@ -16319,6 +16381,43 @@ AspenDiscovery.Record = (function () {
 			} else {
 				AspenDiscovery.Account.ajaxLogin(null, function () {
 					AspenDiscovery.Record.showPlaceHold(module, source, id, volume, variationId, button, allowEditionSelection, format);
+				}, false);
+			}
+			return false;
+		},
+
+		submitBookingForm: function (button) {
+			const form = document.getElementById('place-booking-form');
+			const data = $(form).serialize();
+			AspenDiscovery.toggleButtonSpinner(button, true);
+			$.getJSON(Globals.path + '/Record/AJAX?method=placeBooking&' + data, function (result) {
+				AspenDiscovery.toggleButtonSpinner(button, false);
+				AspenDiscovery.showMessage(result.title, result.message);
+			}).fail(function () {
+				AspenDiscovery.toggleButtonSpinner(button, false);
+				AspenDiscovery.ajaxFail.apply(this, arguments);
+			});
+			return false;
+		},
+
+		showPlaceBooking: function (id, button) {
+			if (Globals.loggedIn) {
+				AspenDiscovery.toggleButtonSpinner(button, true);
+				const url = Globals.path + '/Record/' + id + '/AJAX?method=getBookingForm&id=' + encodeURIComponent(id);
+				$.getJSON(url, function (data) {
+					AspenDiscovery.toggleButtonSpinner(button, false);
+					if (data.success) {
+						AspenDiscovery.showMessageWithButtons(data.title, data.modalBody, data.modalButtons);
+					} else {
+						AspenDiscovery.showMessage(data.title, data.message);
+					}
+				}).fail(function () {
+					AspenDiscovery.toggleButtonSpinner(button, false);
+					AspenDiscovery.ajaxFail.apply(this, arguments);
+				});
+			} else {
+				AspenDiscovery.Account.ajaxLogin(null, function () {
+					AspenDiscovery.Record.showPlaceBooking(id, button);
 				}, false);
 			}
 			return false;
@@ -17121,6 +17220,121 @@ AspenDiscovery.Record = (function () {
 				}
 			}).fail(function(jqXHR, textStatus, errorThrown) {
 				AspenDiscovery.ajaxFail(jqXHR, textStatus, errorThrown);
+			});
+		},
+
+		initBookingForm: async function (availability) {
+			const calendar = document.getElementById('booking-calendar');
+			if (!calendar) {
+				return;
+			}
+			const tomorrow = new Date();
+			tomorrow.setDate(tomorrow.getDate() + 1);
+			tomorrow.setHours(0, 0, 0, 0);
+
+			let picker;
+			try {
+				// The picker is an ES module, so it lives outside aspen.js and is fetched
+				// from the URL the template stamps on the container.
+				const module = await import(calendar.closest('.date-range-picker').dataset.pickerModule);
+				picker = await module.DateRangePicker.create(calendar, {
+					minDate: tomorrow,
+				});
+			} catch {
+				const error = document.createElement('span');
+				error.className = 'text-danger';
+				error.textContent = 'Unable to load the availability calendar.';
+				calendar.replaceWith(error);
+				return;
+			}
+			
+			AspenDiscovery.Record.dateRangePicker = picker;
+
+			const recordId =  document.getElementById('id').value;
+			const reload = () => {
+				picker.clear();
+				AspenDiscovery.Record.loadItemBookingAvailability(recordId);
+			};
+
+			document.getElementById('booking-item-select')?.addEventListener('change', reload);
+			document.getElementById('pickupBranch')?.addEventListener('change', reload);
+
+			if (availability) {
+				AspenDiscovery.Record.applyBookingAvailability(availability);
+				return;
+			}
+			AspenDiscovery.Record.loadItemBookingAvailability(recordId);
+		},
+
+		applyBookingAvailability: function (availability) {
+			const picker = AspenDiscovery.Record.dateRangePicker;
+			if (!picker) {
+				return;
+			}
+			const constraints = availability?.constraints;
+			picker.update({
+				maxDate:        constraints?.maxDate ? new Date(constraints.maxDate + 'T00:00:00') : null,
+				maxRangeDays:   constraints?.maxPeriod ? parseInt(constraints.maxPeriod, 10) : 0,
+				disabledRanges: availability?.bookedDates ?? [],
+			});
+		},
+
+		// Availability could not be established, so there is nothing trustworthy to select
+		// against. Leaving the picker untouched would show every date as free.
+		disableBookingForm: function (message) {
+			const error = document.getElementById('booking-error');
+			if (error) {
+				error.textContent = message;
+				error.style.display = '';
+			}
+			document.querySelectorAll('#place-booking-form input, #place-booking-form select, #update-booking-form input, #update-booking-form select')
+				.forEach(field => field.disabled = true);
+			AspenDiscovery.Record.dateRangePicker?.clear();
+		},
+
+		loadItemBookingAvailability: function (recordId) {
+			const picker = AspenDiscovery.Record.dateRangePicker;
+			if (!picker) {
+				return;
+			}
+
+			const itemId = document.getElementById('booking-item-select')?.value
+				|| document.getElementById('booking-item-id')?.value;
+			if (!itemId) {
+				return;
+			}
+
+			const pickupBranch = document.getElementById('pickupBranch')?.value;
+			if (!pickupBranch) {
+				AspenDiscovery.Record.disableBookingForm(__('A pickup location is required to show availability.'));
+				return;
+			}
+
+			const loading = document.getElementById('booking-calendar-status');
+			if (loading) {
+				loading.hidden = false;
+			}
+
+			let url = Globals.path + '/Record/AJAX?method=getItemBookedDates&id=' + encodeURIComponent(recordId)
+				+ '&itemId=' + encodeURIComponent(itemId)
+				+ '&pickupBranch=' + encodeURIComponent(pickupBranch);
+
+			// Editing an existing booking: its own dates must not block the picker.
+			const bookingId = document.getElementById('booking-id')?.value;
+			if (bookingId) {
+				url += '&excludeBookingId=' + encodeURIComponent(bookingId);
+			}
+
+			$.getJSON(url, function (data) {
+				if (!data.success) {
+					AspenDiscovery.Record.disableBookingForm(data.message);
+					return;
+				}
+				AspenDiscovery.Record.applyBookingAvailability(data);
+			}).fail(AspenDiscovery.ajaxFail).always(function () {
+				if (loading) {
+					loading.hidden = true;
+				}
 			});
 		},
 	};

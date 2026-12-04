@@ -99,8 +99,12 @@ abstract class Action
 			$showAccountSettings = true;
 		}
 
+		$catalogDriver = $user->getCatalogDriver();
+		$showBookings = $catalogDriver && $catalogDriver->hasBookingsSupport();
+
 		$interface->assign('showMyAccount', $showMyAccount);
 		$interface->assign('showAccountSettings', $showAccountSettings);
+		$interface->assign('showBookings', $showBookings);
 	}
 
 	function setShowCovers() {
