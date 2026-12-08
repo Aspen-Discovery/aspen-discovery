@@ -72,6 +72,9 @@ RUN for confDir in /etc/php/*/fpm/conf.d; do cp /tmp/99-aspen-uploads.ini "$conf
 # Enable required Apache modules
 RUN a2enmod proxy_fcgi setenvif rewrite
 RUN a2dissite 000-default
+COPY docker/files/apache2/mpm_event.conf /etc/apache2/mods-available/mpm_event.conf
+COPY docker/files/apache2/mpm_event.envvars /tmp/mpm_event.envvars
+RUN cat /tmp/mpm_event.envvars >> /etc/apache2/envvars && rm /tmp/mpm_event.envvars
 
 # Adding entrypoint and init scripts
 COPY docker/files/scripts/entrypoint.sh  /entrypoint.sh
