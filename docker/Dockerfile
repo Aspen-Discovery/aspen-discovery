@@ -41,9 +41,11 @@ ENV LANG=en_US.UTF-8
 ENV LC_ALL=en_US.UTF-8
 
 # Install php deps (trixie ships PHP 8.4 as the default version natively, no third-party repo needed)
+# php-cli, not the php metapackage: it installs mod_php, which forces Apache onto the prefork MPM,
+# while web requests run in php-fpm and Apache keeps its default event MPM
 RUN apt -y update \
 	&& apt install -y \
-	  php \
+	  php-cli \
 	  php-fpm \
 	  php-mcrypt \
 	  php-gd \
