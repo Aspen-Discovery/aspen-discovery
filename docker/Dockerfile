@@ -91,6 +91,9 @@ RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local
 	&& composer install --no-interaction --prefer-dist --no-dev \
 	&& rm /usr/local/bin/composer
 
+# start.sh writes Aspen's pool (docker/files/php_fpm/php-fpm.conf), the only one php-fpm runs
+RUN rm -f /etc/php/*/fpm/pool.d/www.conf
+
 # Delete sites
 RUN cd /usr/local/aspen-discovery/sites \
 	&& rm -rf *local* \

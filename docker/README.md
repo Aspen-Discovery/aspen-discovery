@@ -58,6 +58,7 @@ Access Aspen at http://localhost:85 (default credentials: `aspen_admin` / `secre
 | `SOLR_PORT` | `8983` | Solr port |
 | `PHP_FPM_HOST` | `backend` | PHP-FPM hostname |
 | `PHP_FPM_PORT` | `9000` | PHP-FPM port |
+| `PHP_FPM_MAX_CHILDREN` | `6` | PHP requests run at once. Size it by memory: available memory / memory of a busy child |
 | `APACHE_MAX_REQUEST_WORKERS` | `400` | Requests Apache serves at once (event MPM threads). Idle keep-alive connections do not count |
 
 ### Docker Images
@@ -82,7 +83,7 @@ Environment variables are synced to configuration files on every container start
 - `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD`
 - `TZ`, `URL`, `TITLE`, `LIBRARY`
 - `SOLR_HOST`, `SOLR_PORT`
-- `APACHE_MAX_REQUEST_WORKERS`
+- `PHP_FPM_HOST`, `PHP_FPM_PORT`, `PHP_FPM_MAX_CHILDREN`, `APACHE_MAX_REQUEST_WORKERS`
 
 **Note:** Changing database credentials requires the MariaDB user to already exist. MariaDB only creates users on first initialization.
 
