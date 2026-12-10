@@ -83,6 +83,66 @@ public class OmekaExtractor {
 		startTimeForLogging = startTime.getTime() / 1000;
 	}
 
+	public boolean exportOmekaData() {
+		try {
+			addTitleStmt = aspenConn.prepareStatement("INSERT INTO omeka_title (settingId, omekaId, title, mediaType, thumbnailUrl, rawChecksum, rawResponseLength, rawResponse, lastSeen, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, COMPRESS(?), ?, 0)", PreparedStatement.RETURN_GENERATED_KEYS);
+			updateTitleStmt = aspenConn.prepareStatement("UPDATE omeka_title SET title = ?, mediaType = ?, thumbnailUrl = ?, rawChecksum = ?, rawResponseLength = ?, rawResponse = COMPRESS(?), lastSeen = ?, deleted = 0 WHERE id = ?");
+			updateLastSeenStmt = aspenConn.prepareStatement("UPDATE omeka_title SET lastSeen = ? WHERE id = ?");
+			markTitleDeletedStmt = aspenConn.prepareStatement("UPDATE omeka_title SET deleted = 1 WHERE id = ?");
+
+			passType = determinePassType();
+			logEntry.addNote(getPassDescription() + " for setting " + OmekaMetadata.escapeHtml(setting.getName()));
+			logEntry.saveResults();
+			clearFullUpdateRequest();
+
+			HashMap<Long, OmekaTitle> existingTitles = loadExistingTitles();
+			HashSet<String> scopedSetIds = getScopedSetIds();
+			boolean allItemsAreScoped = scopedSetIds == null;
+			boolean bulkMediaLoadIsWorthwhile = passType == PassType.FULL_RELOAD && allItemsAreScoped;
+			if (bulkMediaLoadIsWorthwhile) {
+				loadMediaCache();
+			}
+
+			boolean hadErrorsExtracting = extractItems(scopedSetIds, existingTitles);
+
+			boolean everyItemWasListed = !hadErrorsExtracting && passType != PassType.INCREMENTAL;
+			if (everyItemWasListed) {
+				removeTitlesNotSeenInExport(existingTitles);
+			}
+		} catch (Exception e) {
+			logEntry.incErrors("Error exporting Omeka data " + OmekaMetadata.escapeHtml(e.toString()));
+		}
+		closeIndexer();
+		finishPass();
+		boolean passMadeChanges = logEntry.getNumChanges() > 0;
+		return passMadeChanges && !logEntry.hasErrors();
+	}
+
+	private void closeIndexer() {
+		if (openArchivesIndexer == null) {
+			return;
+		}
+		openArchivesIndexer.close();
+		indexHadErrors = openArchivesIndexer.hadIndexErrors();
+		openArchivesIndexer = null;
+	}
+
+	private void finishPass() {
+		boolean passNeverStarted = passType == null;
+		if (passNeverStarted) {
+			return;
+		}
+		try {
+			setLastUpdateTimeForSetting();
+			addTitleStmt.close();
+			updateTitleStmt.close();
+			updateLastSeenStmt.close();
+			markTitleDeletedStmt.close();
+		} catch (SQLException e) {
+			logEntry.incErrors("Error saving the result of the Omeka extract", e);
+		}
+	}
+
 	private void clearFullUpdateRequest() throws SQLException {
 		boolean fullUpdateWasRequested = passType == PassType.FULL_RELOAD && setting.doFullReload();
 		if (!fullUpdateWasRequested) {
@@ -101,6 +161,107 @@ public class OmekaExtractor {
 		requestFullUpdateStmt.executeUpdate();
 		requestFullUpdateStmt.close();
 		logEntry.addNote("Enabling Run Full Update option again because the extract had errors.");
+	}
+
+	private PassType determinePassType() {
+		boolean neverFullyLoaded = setting.getLastUpdateOfAllRecords() == 0;
+		boolean fullReloadIsDue = setting.doFullReload() || neverFullyLoaded;
+		if (fullReloadIsDue) {
+			return PassType.FULL_RELOAD;
+		}
+		boolean sweepIsDue = setting.getLastUpdateOfAllRecords() < (startTimeForLogging - DAILY_SWEEP_INTERVAL_SECONDS);
+		if (sweepIsDue) {
+			return PassType.DAILY_SWEEP;
+		}
+		return PassType.INCREMENTAL;
+	}
+
+	private String getPassDescription() {
+		switch (passType) {
+			case FULL_RELOAD:
+				return "Starting full update from Omeka";
+			case DAILY_SWEEP:
+				return "Starting daily sweep of all Omeka items for changes and deletions";
+			default:
+				return "Starting update of changed records from Omeka";
+		}
+	}
+
+	private HashMap<Long, OmekaTitle> loadExistingTitles() throws SQLException {
+		HashMap<Long, OmekaTitle> existingTitles = new HashMap<>();
+		PreparedStatement getExistingTitlesStmt = aspenConn.prepareStatement("SELECT id, omekaId, rawChecksum, rawResponseLength, lastSeen, deleted FROM omeka_title WHERE settingId = ?", ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+		getExistingTitlesStmt.setLong(1, setting.getId());
+		ResultSet existingTitlesRS = getExistingTitlesStmt.executeQuery();
+		while (existingTitlesRS.next()) {
+			OmekaTitle existingTitle = new OmekaTitle(
+				existingTitlesRS.getLong("id"),
+				existingTitlesRS.getLong("omekaId"),
+				existingTitlesRS.getLong("rawChecksum"),
+				existingTitlesRS.getLong("rawResponseLength"),
+				existingTitlesRS.getLong("lastSeen"),
+				existingTitlesRS.getBoolean("deleted")
+			);
+			existingTitles.put(existingTitle.getOmekaId(), existingTitle);
+		}
+		existingTitlesRS.close();
+		getExistingTitlesStmt.close();
+		return existingTitles;
+	}
+
+	private String getModifiedAfterQueryValue() {
+		long extractChangesSince = setting.getLastUpdateOfChangedRecords() - MODIFIED_AFTER_BUFFER_SECONDS;
+		SimpleDateFormat modifiedAfterFormatter = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss");
+		modifiedAfterFormatter.setTimeZone(TimeZone.getTimeZone("UTC"));
+		return modifiedAfterFormatter.format(new Date(extractChangesSince * 1000));
+	}
+
+	private boolean extractItems(HashSet<String> scopedSetIds, HashMap<Long, OmekaTitle> existingTitles) {
+		if (scopedSetIds == null) {
+			return extractItemsForSet(null, existingTitles);
+		}
+		if (scopedSetIds.isEmpty()) {
+			logEntry.addNote("No item sets or collections are scoped, skipping extraction for setting " + OmekaMetadata.escapeHtml(setting.getName()));
+			return false;
+		}
+		boolean hadErrors = false;
+		for (String setId : scopedSetIds) {
+			hadErrors |= extractItemsForSet(setId, existingTitles);
+		}
+		return hadErrors;
+	}
+
+	private HashSet<String> getScopedSetIds() throws SQLException {
+		HashSet<String> scopedSetIds = new HashSet<>();
+		PreparedStatement getScopesStmt = aspenConn.prepareStatement("SELECT includeAllItemSets, itemSetIds FROM omeka_scopes WHERE settingId = ?", ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+		getScopesStmt.setLong(1, setting.getId());
+		ResultSet scopesRS = getScopesStmt.executeQuery();
+		boolean anyScopeIncludesAllItems = false;
+		while (scopesRS.next()) {
+			if (scopesRS.getBoolean("includeAllItemSets")) {
+				anyScopeIncludesAllItems = true;
+				break;
+			}
+			scopedSetIds.addAll(OmekaScopeMap.parseItemSetIds(scopesRS.getString("itemSetIds")));
+		}
+		scopesRS.close();
+		getScopesStmt.close();
+		if (anyScopeIncludesAllItems) {
+			return null;
+		}
+		return scopedSetIds;
+	}
+
+	private boolean extractItemsForSet(String setId, HashMap<Long, OmekaTitle> existingTitles) {
+		String baseQueryString = "per_page=" + ITEMS_PER_PAGE + "&" + getSortQueryString();
+		if (setId != null) {
+			String setFilterName = setting.isClassic() ? "collection" : "item_set_id";
+			baseQueryString += "&" + setFilterName + "=" + URLEncoder.encode(setId, StandardCharsets.UTF_8);
+		}
+		if (passType == PassType.INCREMENTAL) {
+			String modifiedParameterName = setting.isClassic() ? "modified_since" : "modified_after";
+			baseQueryString += "&" + modifiedParameterName + "=" + URLEncoder.encode(getModifiedAfterQueryValue(), StandardCharsets.UTF_8);
+		}
+		return readAllPages("/api/items", baseQueryString, items -> processItems(items, existingTitles));
 	}
 
 	private boolean readAllPages(String path, String baseQueryString, Consumer<JSONArray> pageHandler) {
@@ -279,6 +440,13 @@ public class OmekaExtractor {
 			return item.getLong("id");
 		}
 		return item.getLong("o:id");
+	}
+
+	private String getSortQueryString() {
+		if (setting.isClassic()) {
+			return "sort_field=id&sort_dir=a";
+		}
+		return "sort_by=id&sort_order=asc";
 	}
 
 	private String getThumbnailUrl(JSONObject primaryMedia) {
