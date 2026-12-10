@@ -1608,9 +1608,10 @@ class Location extends DataObject {
 	/**
 	 * @param User|bool|null $patronProfile
 	 * @param bool $isLinkedUser
+	 * @param bool $includePlaceholder
 	 * @return Location[]
 	 */
-	function getPickupBranches(User|bool|null $patronProfile, bool $isLinkedUser = false): array {
+	function getPickupBranches(User|bool|null $patronProfile, bool $isLinkedUser = false, bool $includePlaceholder = true): array {
 		// Note: Some calls to this function will set $patronProfile to false. (No Patron is logged in)
 		// For example, MaterialsRequest_NewRequest
 		$homeLibraryInList = false;
@@ -1706,7 +1707,7 @@ class Location extends DataObject {
 		}
 		ksort($locationList);
 
-		if (!$homeLibraryInList && !$alternateLibraryInList && !$isLinkedUser) {
+		if ($includePlaceholder && !$homeLibraryInList && !$alternateLibraryInList && !$isLinkedUser) {
 			$locationList['0default'] = "Please Select a Location";
 		}
 
@@ -2942,6 +2943,19 @@ class Location extends DataObject {
 			$this->_parentLibrary->find(true);
 		}
 		return $this->_parentLibrary;
+	}
+
+	static function isValidCodeFormat(mixed $code): bool {
+		return is_string($code) && preg_match('/^[A-Za-z0-9_-]{1,10}$/', $code) === 1;
+	}
+
+	static function getLibraryForCode(string $code): ?Library {
+		$location = new Location();
+		$location->code = $code;
+		if (!$location->find(true)) {
+			return null;
+		}
+		return $location->getParentLibrary();
 	}
 
 	static $_locationList = [];
