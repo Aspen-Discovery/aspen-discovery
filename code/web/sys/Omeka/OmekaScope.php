@@ -185,4 +185,126 @@ class OmekaScope extends DataObject {
 		}
 		parent::__set($name, $value);
 	}
+
+	public function update(string $context = '') : int|bool {
+		$this->clearItemSetIdsWhenIncludingAll();
+		$storedScope = $this->getStoredScope();
+		$ret = parent::update();
+		if ($ret === FALSE) {
+			return $ret;
+		}
+		$this->saveLibraries();
+		$this->saveLocations();
+		if ($storedScope == null) {
+			return $ret;
+		}
+		$settingChanged = $storedScope->settingId != $this->settingId;
+		if ($settingChanged) {
+			OmekaSetting::requestFullUpdateForSetting($storedScope->settingId);
+		}
+		$includeAllChanged = $storedScope->includeAllItemSets != $this->includeAllItemSets;
+		$itemSetListChanged = trim((string)$storedScope->itemSetIds) != trim((string)$this->itemSetIds);
+		$scopeChanged = $settingChanged || $includeAllChanged || $itemSetListChanged;
+		if ($scopeChanged) {
+			$this->markSettingForFullUpdate();
+		}
+		return $ret;
+	}
+
+	private function getStoredScope(): ?OmekaScope {
+		if (empty($this->id)) {
+			return null;
+		}
+		$storedScope = new OmekaScope();
+		$storedScope->id = $this->id;
+		if (!$storedScope->find(true)) {
+			return null;
+		}
+		return $storedScope;
+	}
+
+	public function insert(string $context = '') : int|bool {
+		$this->clearItemSetIdsWhenIncludingAll();
+		$ret = parent::insert();
+		if ($ret === FALSE) {
+			return $ret;
+		}
+		$this->saveLibraries();
+		$this->saveLocations();
+		$this->markSettingForFullUpdate();
+		return $ret;
+	}
+
+	private function clearItemSetIdsWhenIncludingAll(): void {
+		$hasItemSetIdsToClear = $this->includeAllItemSets && !empty($this->itemSetIds);
+		if (!$hasItemSetIdsToClear) {
+			return;
+		}
+		$this->itemSetIds = '';
+		$this->_changedFields[] = 'itemSetIds';
+	}
+
+	public static function markSettingsForFullUpdate($scopeId): void {
+		if (empty($scopeId)) {
+			return;
+		}
+		$usesParentLibraryScopes = $scopeId == -1;
+		if ($usesParentLibraryScopes) {
+			self::markAllSettingsForFullUpdate();
+			return;
+		}
+		$scope = new OmekaScope();
+		$scope->id = $scopeId;
+		if (!$scope->find(true)) {
+			return;
+		}
+		$scope->markSettingForFullUpdate();
+	}
+
+	private static function markAllSettingsForFullUpdate(): void {
+		$setting = new OmekaSetting();
+		foreach ($setting->fetchAll() as $settingToUpdate) {
+			$settingToUpdate->requestFullUpdate();
+		}
+	}
+
+	private function markSettingForFullUpdate(): void {
+		OmekaSetting::requestFullUpdateForSetting($this->settingId);
+	}
+
+	public function delete(bool $useWhere = false, bool $hardDelete = false) : bool|int {
+		$ret = parent::delete($useWhere, $hardDelete);
+		$hasNoLinksToDelete = $ret === FALSE || empty($this->id);
+		if ($hasNoLinksToDelete) {
+			return $ret;
+		}
+		require_once ROOT_DIR . '/sys/Omeka/LibraryOmekaScope.php';
+		require_once ROOT_DIR . '/sys/Omeka/LocationOmekaScope.php';
+		$libraryScope = new LibraryOmekaScope();
+		$libraryScope->omekaScopeId = $this->id;
+		$libraryScope->delete(true);
+		$locationScope = new LocationOmekaScope();
+		$locationScope->omekaScopeId = $this->id;
+		$locationScope->delete(true);
+		$this->markSettingForFullUpdate();
+		return $ret;
+	}
+
+	public function saveLibraries() : void {
+		$hasLibrariesToSave = isset($this->_libraries) && is_array($this->_libraries);
+		if (!$hasLibrariesToSave) {
+			return;
+		}
+		$this->saveOneToManyOptions($this->_libraries, 'omekaScopeId');
+		unset($this->_libraries);
+	}
+
+	public function saveLocations() : void {
+		$hasLocationsToSave = isset($this->_locations) && is_array($this->_locations);
+		if (!$hasLocationsToSave) {
+			return;
+		}
+		$this->saveOneToManyOptions($this->_locations, 'omekaScopeId');
+		unset($this->_locations);
+	}
 }
