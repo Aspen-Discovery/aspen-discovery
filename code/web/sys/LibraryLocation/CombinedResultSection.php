@@ -45,7 +45,7 @@ abstract class CombinedResultSection extends DataObject {
 		if (array_key_exists('Genealogy', $enabledModules)) {
 			$validResultSources['genealogy'] = 'Genealogy';
 		}
-		if (array_key_exists('Open Archives', $enabledModules)) {
+		if (Module::usesOpenArchivesIndex()) {
 			$validResultSources['open_archives'] = 'Open Archives';
 		}
 		$validResultSources['innReach'] = 'INN-Reach';
