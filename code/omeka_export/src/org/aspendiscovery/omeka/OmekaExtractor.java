@@ -128,6 +128,160 @@ public class OmekaExtractor {
 		return item.getLong("o:id");
 	}
 
+	private boolean attachMedia(JSONObject item) {
+		mediaReadWasShort = false;
+		if (!hasMedia(item)) {
+			item.put(MEDIA_KEY, new JSONArray());
+			return true;
+		}
+		ArrayList<JSONObject> fetchedMediaList = fetchMediaList(item);
+		boolean mediaFetchFailed = fetchedMediaList == null;
+		if (mediaFetchFailed) {
+			return false;
+		}
+		ArrayList<JSONObject> mediaList = getPublicMedia(fetchedMediaList);
+		item.put(MEDIA_KEY, new JSONArray(mediaList));
+		JSONObject primaryMedia = selectPrimaryMedia(item, mediaList);
+		if (primaryMedia != null) {
+			item.put(PRIMARY_MEDIA_KEY, primaryMedia);
+		}
+		boolean privateMediaWasRemoved = mediaList.size() < fetchedMediaList.size();
+		if (privateMediaWasRemoved) {
+			item.remove("o:primary_media");
+			item.remove("thumbnail_display_urls");
+		}
+		return true;
+	}
+
+	private ArrayList<JSONObject> getPublicMedia(ArrayList<JSONObject> mediaList) {
+		ArrayList<JSONObject> publicMedia = new ArrayList<>();
+		for (JSONObject media : mediaList) {
+			boolean isPrivate = !media.optBoolean(PUBLIC_FLAG_KEY, true);
+			if (isPrivate) {
+				continue;
+			}
+			publicMedia.add(media);
+		}
+		return publicMedia;
+	}
+
+	private boolean hasMedia(JSONObject item) {
+		if (OmekaMetadata.isClassicItem(item)) {
+			JSONObject filesInfo = item.optJSONObject("files");
+			return filesInfo != null && filesInfo.optInt("count", 0) > 0;
+		}
+		JSONArray mediaReferences = item.optJSONArray("o:media");
+		return mediaReferences != null && !mediaReferences.isEmpty();
+	}
+
+	private ArrayList<JSONObject> fetchMediaList(JSONObject item) {
+		if (OmekaMetadata.isClassicItem(item)) {
+			return fetchClassicFiles(item);
+		}
+		return fetchMediaForItem(item);
+	}
+
+	private ArrayList<JSONObject> fetchClassicFiles(JSONObject item) {
+		long itemId = getItemId(item);
+		int expectedFileCount = item.getJSONObject("files").optInt("count", 0);
+		ArrayList<JSONObject> cachedFiles = classicFilesByItem.get(itemId);
+		boolean cacheHoldsEveryFile = cachedFiles != null && cachedFiles.size() == expectedFileCount;
+		if (cacheHoldsEveryFile) {
+			return cachedFiles;
+		}
+		ArrayList<JSONObject> files = new ArrayList<>();
+		String queryString = "item=" + itemId + "&per_page=" + ITEMS_PER_PAGE + "&" + CLASSIC_FILE_SORT;
+		boolean hadErrors = readPages("/api/files", queryString, page -> addTrimmedMedia(page, files), files::size, expectedFileCount);
+		if (hadErrors) {
+			logEntry.incErrors("Could not load files for item " + itemId);
+			return null;
+		}
+		mediaReadWasShort = files.size() < expectedFileCount;
+		files.sort(this::compareClassicFileOrder);
+		return files;
+	}
+
+	private ArrayList<JSONObject> fetchMediaForItem(JSONObject item) {
+		long itemId = getItemId(item);
+		int expectedMediaCount = item.getJSONArray("o:media").length();
+		ArrayList<JSONObject> cachedMedia = mediaFromCache(item);
+		boolean cacheHoldsEveryMedia = cachedMedia.size() == expectedMediaCount;
+		if (cacheHoldsEveryMedia) {
+			return cachedMedia;
+		}
+		ArrayList<JSONObject> mediaList = new ArrayList<>();
+		String queryString = "item_id=" + itemId + "&per_page=" + ITEMS_PER_PAGE + "&sort_by=id&sort_order=asc";
+		boolean hadErrors = readPages("/api/media", queryString, page -> addTrimmedMedia(page, mediaList), mediaList::size, expectedMediaCount);
+		if (hadErrors) {
+			logEntry.incErrors("Could not load media for item " + itemId);
+			return null;
+		}
+		mediaReadWasShort = mediaList.size() < expectedMediaCount;
+		sortByItemMediaOrder(item, mediaList);
+		return mediaList;
+	}
+
+	private void sortByItemMediaOrder(JSONObject item, ArrayList<JSONObject> mediaList) {
+		JSONArray mediaReferences = item.getJSONArray("o:media");
+		HashMap<Long, Integer> positionByMediaId = new HashMap<>();
+		for (int i = 0; i < mediaReferences.length(); i++) {
+			JSONObject reference = mediaReferences.optJSONObject(i);
+			if (reference == null) {
+				continue;
+			}
+			positionByMediaId.put(reference.optLong("o:id", -1), i);
+		}
+		mediaList.sort(Comparator.comparingInt(media -> positionByMediaId.getOrDefault(media.optLong("o:id", -1), Integer.MAX_VALUE)));
+	}
+
+	private ArrayList<JSONObject> mediaFromCache(JSONObject item) {
+		ArrayList<JSONObject> mediaList = new ArrayList<>();
+		JSONArray mediaReferences = item.optJSONArray("o:media");
+		if (mediaReferences == null) {
+			return mediaList;
+		}
+		for (int i = 0; i < mediaReferences.length(); i++) {
+			JSONObject reference = mediaReferences.optJSONObject(i);
+			boolean hasNoId = reference == null || !reference.has("o:id");
+			if (hasNoId) {
+				continue;
+			}
+			JSONObject cachedMedia = mediaById.get(reference.getLong("o:id"));
+			if (cachedMedia == null) {
+				continue;
+			}
+			mediaList.add(cachedMedia);
+		}
+		return mediaList;
+	}
+
+	private void addTrimmedMedia(JSONArray page, ArrayList<JSONObject> mediaList) {
+		for (int i = 0; i < page.length(); i++) {
+			JSONObject media = page.optJSONObject(i);
+			if (media == null) {
+				continue;
+			}
+			mediaList.add(trimMedia(media));
+		}
+	}
+
+	private JSONObject selectPrimaryMedia(JSONObject item, ArrayList<JSONObject> mediaList) {
+		if (mediaList.isEmpty()) {
+			return null;
+		}
+		long primaryMediaId = getPrimaryMediaId(item);
+		boolean noPrimaryDeclared = primaryMediaId == -1;
+		if (noPrimaryDeclared) {
+			return mediaList.get(0);
+		}
+		for (JSONObject media : mediaList) {
+			if (media.optLong("o:id", -1) == primaryMediaId) {
+				return media;
+			}
+		}
+		return mediaList.get(0);
+	}
+
 	private void loadMediaCache() {
 		String path = setting.isClassic() ? "/api/files" : "/api/media";
 		String sortQueryString = setting.isClassic() ? CLASSIC_FILE_SORT : "sort_by=id&sort_order=asc";
