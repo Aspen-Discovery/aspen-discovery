@@ -128,6 +128,140 @@ public class OmekaExtractor {
 		return item.getLong("o:id");
 	}
 
+	private void loadMediaCache() {
+		String path = setting.isClassic() ? "/api/files" : "/api/media";
+		String sortQueryString = setting.isClassic() ? CLASSIC_FILE_SORT : "sort_by=id&sort_order=asc";
+		String baseQueryString = "per_page=" + ITEMS_PER_PAGE + "&" + sortQueryString;
+		boolean hadErrors = readAllPages(path, baseQueryString, this::cacheMediaList);
+		if (hadErrors) {
+			mediaById.clear();
+			classicFilesByItem.clear();
+			if (passWasStopped) {
+				return;
+			}
+			logEntry.addNote("Loading media per item because the bulk media load did not complete");
+			return;
+		}
+		classicFilesByItem.values().forEach(files -> files.sort(this::compareClassicFileOrder));
+		int mediaCount = setting.isClassic() ? classicFilesByItem.values().stream().mapToInt(ArrayList::size).sum() : mediaById.size();
+		logEntry.addNote("Loaded " + mediaCount + " media records in bulk");
+	}
+
+	private void cacheMediaList(JSONArray mediaList) {
+		for (int i = 0; i < mediaList.length(); i++) {
+			JSONObject media = mediaList.optJSONObject(i);
+			if (media == null) {
+				continue;
+			}
+			cacheMedia(media);
+		}
+	}
+
+	private void cacheMedia(JSONObject media) {
+		if (setting.isClassic()) {
+			cacheClassicFile(media);
+			return;
+		}
+		if (!media.has("o:id")) {
+			return;
+		}
+		mediaById.put(media.getLong("o:id"), trimMedia(media));
+	}
+
+	private void cacheClassicFile(JSONObject file) {
+		JSONObject itemReference = file.optJSONObject("item");
+		boolean fileHasItem = itemReference != null && itemReference.has("id");
+		if (!fileHasItem) {
+			return;
+		}
+		long itemId = itemReference.getLong("id");
+		classicFilesByItem.computeIfAbsent(itemId, id -> new ArrayList<>()).add(trimMedia(file));
+	}
+
+	private int compareClassicFileOrder(JSONObject file, JSONObject otherFile) {
+		long order = file.optLong("order", Long.MAX_VALUE);
+		long otherOrder = otherFile.optLong("order", Long.MAX_VALUE);
+		if (order != otherOrder) {
+			return Long.compare(order, otherOrder);
+		}
+		return Long.compare(file.optLong("id", Long.MAX_VALUE), otherFile.optLong("id", Long.MAX_VALUE));
+	}
+
+	private JSONObject trimMedia(JSONObject media) {
+		JSONObject trimmedMedia = new JSONObject();
+		for (String key : MEDIA_KEYS_TO_KEEP) {
+			if (!media.has(key)) {
+				continue;
+			}
+			trimmedMedia.put(key, media.get(key));
+		}
+		if (OmekaMetadata.isClassicItem(media)) {
+			trimmedMedia.put("element_texts", trimClassicElementTexts(media.optJSONArray("element_texts")));
+			return trimmedMedia;
+		}
+		for (String key : media.keySet()) {
+			if (!key.startsWith(DUBLIN_CORE_PREFIX)) {
+				continue;
+			}
+			trimmedMedia.put(key, trimLiteralValues(media.optJSONArray(key)));
+		}
+		return trimmedMedia;
+	}
+
+	private JSONArray trimClassicElementTexts(JSONArray elementTexts) {
+		JSONArray trimmedTexts = new JSONArray();
+		if (elementTexts == null) {
+			return trimmedTexts;
+		}
+		for (int i = 0; i < elementTexts.length(); i++) {
+			JSONObject elementText = elementTexts.optJSONObject(i);
+			if (elementText == null) {
+				continue;
+			}
+			JSONObject elementSet = elementText.optJSONObject("element_set");
+			JSONObject element = elementText.optJSONObject("element");
+			String text = elementText.optString("text", null);
+			boolean isComplete = elementSet != null && element != null && text != null && !text.isEmpty();
+			if (!isComplete) {
+				continue;
+			}
+			boolean isDublinCore = "Dublin Core".equals(elementSet.optString("name"));
+			if (!isDublinCore) {
+				continue;
+			}
+			JSONObject trimmedText = new JSONObject();
+			trimmedText.put("element_set", new JSONObject().put("name", elementSet.optString("name")));
+			trimmedText.put("element", new JSONObject().put("name", element.optString("name")));
+			trimmedText.put("text", text);
+			trimmedTexts.put(trimmedText);
+		}
+		return trimmedTexts;
+	}
+
+	private JSONArray trimLiteralValues(JSONArray values) {
+		JSONArray trimmedValues = new JSONArray();
+		if (values == null) {
+			return trimmedValues;
+		}
+		for (int i = 0; i < values.length(); i++) {
+			String literalValue = OmekaMetadata.getPublicLiteralValue(values.optJSONObject(i));
+			if (literalValue == null) {
+				continue;
+			}
+			trimmedValues.put(new JSONObject().put("@value", literalValue));
+		}
+		return trimmedValues;
+	}
+
+	private long getPrimaryMediaId(JSONObject item) {
+		JSONObject primaryMediaReference = item.optJSONObject("o:primary_media");
+		boolean hasPrimaryMedia = primaryMediaReference != null && primaryMediaReference.has("o:id");
+		if (!hasPrimaryMedia) {
+			return -1;
+		}
+		return primaryMediaReference.getLong("o:id");
+	}
+
 	private String buildApiUrl(String path, String queryString) {
 		StringBuilder url = new StringBuilder(setting.getBaseUrl()).append(path);
 		String separator = "?";
