@@ -259,16 +259,52 @@ class SearchObject_GroupedWorkSearcher3 extends SearchObject_GroupedWorkSearcher
 				if ($facetInfo instanceof FacetSetting) {
 					$facetName = $facetInfo->getFacetName(3);
 
-					$minCount = 1;
-					$limit = $this->facetLimit;
-					if ($facetName == 'series') {
-						$minCount = 2;
-					}elseif ($facetName == 'format') {
-						$limit = GroupedWorkFacet::calculateDynamicFacetLimit('format');
-					}elseif ($facetName == 'availability_at' || $facetName == 'owning_location') {
-						$limit = $numLocations;
-					}else{
-						$limit = $facetInfo->numTotalEntriesToShowInMore;
+				$facetName = $facetInfo->getFacetName(3);
+
+				$minCount = 1;
+				$limit = $this->facetLimit;
+				if ($facetName == 'series') {
+					$minCount = 2;
+				}elseif ($facetName == 'format') {
+					$limit = GroupedWorkFacet::calculateDynamicFacetLimit('format');
+				}elseif ($facetName == 'availability_at' || $facetName == 'owning_location') {
+					$limit = $numLocations;
+				}else{
+					$limit = $facetInfo->numTotalEntriesToShowInMore > 0 ? $facetInfo->numTotalEntriesToShowInMore : $limit;
+				}
+
+				$jsonInfoForField = [
+					'type' => 'terms',
+					'field' => $facetName,
+					'limit' => (int)$limit,
+					'mincount' => $minCount
+				];
+				if (in_array($facetName, ['availability_toggle'])) {
+				//if (in_array($facetName, ['availability_toggle', 'format_category', 'target_audeince', 'econtent_source', 'local_time_since_added', 'target_audience_full'])) {
+					$jsonInfoForField['method'] = 'enum';
+				}
+				if (!in_array($facetName, $this->childDocFields)) {
+					$jsonFacets[$facetName] = $jsonInfoForField;
+					continue;
+				}
+
+				//Child document facets need to count parents rather than the children
+				$jsonInfoForField['limit'] = -1;
+				if ($groupedWorkDisplaySettings->facetCountsToShow != 3) {
+					$jsonInfoForField['facet'] = [
+						'parent_count' => 'uniqueBlock(_root_)'
+					];
+				}
+
+				// Figure out the filters that apply to the facet
+				// Values for other facets are always retained
+				// Non-multiselect facets also retain the value
+				// multi-select facets don't retain the value since they expand (OR values)
+				$relevantChildDocFilters = [];
+				foreach ($childDocFilters as $childFacetName => $childDocFilter) {
+					$isMultiSelect = $facetInfo->multiSelect == 1;
+					if ($facetName == 'availability_toggle' || $facetName == 'format_category') {
+						$isMultiSelect = true;
 					}
 
 					$jsonInfoForField = [
@@ -289,6 +325,11 @@ class SearchObject_GroupedWorkSearcher3 extends SearchObject_GroupedWorkSearcher
 					$facetSet['field'][$facetField] = $facetInfo;
 				}
 			}
+
+			if (count($jsonFacets['child_facets']['facet']) == 0) {
+				unset($jsonFacets['child_facets']);
+			}
+
 			if ($this->facetOffset != null) {
 				$facetSet['offset'] = $this->facetOffset;
 			}
