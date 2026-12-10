@@ -145,4 +145,152 @@ class OmekaRecordDriver extends RecordInterface {
 		}
 		return $texts;
 	}
+
+	public function getBookcoverUrl($size = 'small', $absolutePath = false) {
+		global $configArray;
+		$bookCoverUrl = $absolutePath ? $configArray['Site']['url'] : '';
+		return $bookCoverUrl . "/bookcover.php?id={$this->id}&size={$size}&type=omeka";
+	}
+
+	function getOmekaBookcoverUrl(): ?string {
+		if (empty($this->omekaTitle->thumbnailUrl)) {
+			return null;
+		}
+		return $this->omekaTitle->thumbnailUrl;
+	}
+
+	public function getTitle(): string {
+		return $this->omekaTitle->title;
+	}
+
+	public function getAuthor(): string {
+		return $this->getFirstLiteralValue('dcterms:creator') ?? '';
+	}
+
+	public function getPrimaryAuthor(): string {
+		return $this->getAuthor();
+	}
+
+	function getContributors(): array {
+		return array_merge($this->getAllLiteralValues('dcterms:creator'), $this->getAllLiteralValues('dcterms:contributor'));
+	}
+
+	public function getDescription() {
+		return $this->getFirstLiteralValue('dcterms:description') ?? '';
+	}
+
+	private function getFormatFromMediaType(): string {
+		return self::getFormatForMediaType($this->omekaTitle->mediaType);
+	}
+
+	public static function getFormatForMediaType(?string $mediaType): string {
+		if (empty($mediaType)) {
+			return 'Web Content';
+		}
+		if (str_starts_with($mediaType, 'image/')) {
+			return 'Photo';
+		}
+		if ($mediaType == 'application/pdf') {
+			return 'PDF';
+		}
+		if (str_starts_with($mediaType, 'audio/')) {
+			return 'eAudio';
+		}
+		if (str_starts_with($mediaType, 'video/')) {
+			return 'eVideo';
+		}
+		return 'Web Content';
+	}
+
+	function getFormats(): array {
+		return [$this->getFormatFromMediaType()];
+	}
+
+	public function getLanguage() {
+		$languageValue = $this->getFirstLiteralValue('dcterms:language');
+		if ($languageValue == null) {
+			return 'English';
+		}
+		$languageCode = self::getThreeLetterLanguageCode($languageValue);
+		$translatedValue = mapValue('language', $languageCode);
+		if (!empty($translatedValue)) {
+			return $translatedValue;
+		}
+		return $languageValue;
+	}
+
+	public static function getThreeLetterLanguageCode(string $languageValue): string {
+		if (strlen($languageValue) == 3) {
+			return $languageValue;
+		}
+		$isTwoLetterCode = strlen($languageValue) == 2;
+		$mapName = $isTwoLetterCode ? 'two_to_three_character_language_codes' : 'language_to_three_letter_code';
+		$threeLetterCode = mapValue($mapName, $languageValue);
+		if (empty($threeLetterCode)) {
+			return $languageValue;
+		}
+		return $threeLetterCode;
+	}
+
+	function getPublishers(): array {
+		return $this->getAllLiteralValues('dcterms:publisher');
+	}
+
+	function getPublicationDates(): array {
+		$publicationDates = [];
+		$dateValue = $this->getFirstLiteralValue('dcterms:date');
+		$hasYear = $dateValue != null && preg_match('/(\d{4})/', $dateValue, $matches);
+		if ($hasYear) {
+			$publicationDates[] = $matches[1];
+		}
+		return $publicationDates;
+	}
+
+	public function getPublicationDetails(): array {
+		$publishers = $this->getPublishers();
+		$dates = $this->getPublicationDates();
+		$detailCount = max(count($publishers), count($dates));
+		$publicationDetails = [];
+		for ($i = 0; $i < $detailCount; $i++) {
+			$publicationDetails[] = self::formatPublicationDetail($publishers[$i] ?? null, $dates[$i] ?? null);
+		}
+		return $publicationDetails;
+	}
+
+	public static function formatPublicationDetail(?string $publisher, ?string $date): string {
+		$parts = array_filter([$publisher, $date], fn($part) => !empty($part));
+		return htmlentities(implode(', ', $parts));
+	}
+
+	public function getSemanticData(): array {
+		global $interface;
+		$interface->assign('og_title', $this->getTitle());
+		$interface->assign('og_description', strip_tags($this->getDescription()));
+		$interface->assign('og_image', $this->getBookcoverUrl('medium', true));
+		$interface->assign('og_url', $this->getAbsoluteUrl());
+		return [
+			[
+				'@context' => 'http://schema.org',
+				'@type' => 'CreativeWork',
+				'name' => $this->getTitle(),
+				'creator' => $this->getPrimaryAuthor(),
+				'isAccessibleForFree' => true,
+				'image' => $this->getBookcoverUrl('medium', true),
+				'url' => $this->getPublicUrl() ?? $this->getAbsoluteUrl(),
+			],
+		];
+	}
+
+	function loadSubjects(): void {
+		global $interface;
+		$interface->assign('subjects', $this->getAllLiteralValues('dcterms:subject'));
+	}
+
+	function getStatusSummary(): array {
+		return [
+			'status' => 'Available Online',
+			'available' => true,
+			'class' => 'available',
+		];
+	}
 }
