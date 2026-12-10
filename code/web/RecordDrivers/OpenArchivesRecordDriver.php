@@ -39,6 +39,7 @@ class OpenArchivesRecordDriver extends IndexRecordDriver {
 		$interface->assign('id', $this->getId());
 		$interface->assign('bookCoverUrl', $this->getBookcoverUrl('small'));
 		$interface->assign('openArchiveUrl', $this->getLinkUrl());
+		$interface->assign('openArchiveTarget', $this->hasAspenRecord() ? '' : '_blank');
 		$interface->assign('title', $this->getTitle());
 		if (isset($this->fields['description'])) {
 			$interface->assign('description', $this->getDescription());
@@ -108,7 +109,7 @@ class OpenArchivesRecordDriver extends IndexRecordDriver {
 
 	public function getBrowseResult() {
 		global $interface;
-		$interface->assign('openInNewWindow', true);
+		$interface->assign('openInNewWindow', !$this->hasAspenRecord());
 		$interface->assign('onclick', "AspenDiscovery.OpenArchives.trackUsage('{$this->getId()}')");
 		return parent::getBrowseResult();
 	}
@@ -121,9 +122,35 @@ class OpenArchivesRecordDriver extends IndexRecordDriver {
 		} else {
 			$bookCoverUrl = '';
 		}
-		$bookCoverUrl .= "/bookcover.php?id={$this->getUniqueID()}&size={$size}&type=open_archives";
+		if (!$this->hasAspenRecord()) {
+			return $bookCoverUrl . "/bookcover.php?id={$this->getUniqueID()}&size={$size}&type=open_archives";
+		}
+		[$recordType, $recordId] = explode(':', $this->fields['aspen_record_id'], 2);
+		return $bookCoverUrl . "/bookcover.php?id={$recordId}&size={$size}&type={$recordType}";
+	}
 
-		return $bookCoverUrl;
+	private function getAspenRecordPageUrl(): ?string {
+		return self::getAspenRecordUrl($this->fields['aspen_record_id'] ?? null);
+	}
+
+	private function hasAspenRecord(): bool {
+		return $this->getAspenRecordPageUrl() != null;
+	}
+
+	public static function getAspenRecordUrl(?string $aspenRecordId): ?string {
+		$modulesByRecordType = [
+			'omeka' => 'Omeka',
+		];
+		$hasRecordType = !empty($aspenRecordId) && str_contains($aspenRecordId, ':');
+		if (!$hasRecordType) {
+			return null;
+		}
+		[$recordType, $recordId] = explode(':', $aspenRecordId, 2);
+		$isKnownRecord = isset($modulesByRecordType[$recordType]) && is_numeric($recordId);
+		if (!$isKnownRecord) {
+			return null;
+		}
+		return "/{$modulesByRecordType[$recordType]}/{$recordId}/Home";
 	}
 
 	public function getModule(): string {
@@ -155,7 +182,15 @@ class OpenArchivesRecordDriver extends IndexRecordDriver {
 	}
 
 	public function getLinkUrl($absolutePath = false) {
-		return $this->fields['identifier'];
+		$aspenRecordUrl = $this->getAspenRecordPageUrl();
+		if ($aspenRecordUrl == null) {
+			return $this->fields['identifier'];
+		}
+		if (!$absolutePath) {
+			return $aspenRecordUrl;
+		}
+		global $configArray;
+		return $configArray['Site']['url'] . $aspenRecordUrl;
 	}
 
 }
