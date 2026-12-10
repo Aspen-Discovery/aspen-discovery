@@ -2986,7 +2986,7 @@ class MarcRecordDriver extends GroupedWorkSubDriver {
 						} elseif ($field->getSubfield('z') != null) {
 							$title = $field->getSubfield('z')->getData();
 						} else {
-							$title = $url;
+							$title = $this->urlRequiresLogin($url) ? '' : $url;
 						}
 						if ($this->urlRequiresLogin($url)) {
 							//Withhold the URL but keep the title so the template can prompt the patron to log in
