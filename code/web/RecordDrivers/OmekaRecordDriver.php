@@ -159,6 +159,13 @@ class OmekaRecordDriver extends RecordInterface {
 		return $this->omekaTitle->thumbnailUrl;
 	}
 
+	public function getStaffView(): string {
+		global $interface;
+		$extract = $this->getStaffViewExtract();
+		$interface->assign('omekaExtract', $extract == null ? '' : print_r($extract, true));
+		return 'RecordDrivers/Omeka/staff-view.tpl';
+	}
+
 	public function getTitle(): string {
 		return $this->omekaTitle->title;
 	}
@@ -177,6 +184,74 @@ class OmekaRecordDriver extends RecordInterface {
 
 	public function getDescription() {
 		return $this->getFirstLiteralValue('dcterms:description') ?? '';
+	}
+
+	public function getMoreDetailsOptions(): array {
+		global $interface;
+
+		$moreDetailsOptions = [];
+		$description = $this->getDescription();
+		if (!empty($description)) {
+			$moreDetailsOptions['description'] = [
+				'label' => 'Description',
+				'body' => htmlspecialchars($description),
+				'hideByDefault' => false,
+			];
+		}
+		$moreDetailsOptions['moreDetails'] = [
+			'label' => 'More Details',
+			'body' => $interface->fetch('Omeka/view-more-details.tpl'),
+		];
+		$mediaFiles = $this->getMediaFiles();
+		if (!empty($mediaFiles)) {
+			$interface->assign('mediaFiles', $mediaFiles);
+			$moreDetailsOptions['omekaFiles'] = [
+				'label' => 'Files',
+				'body' => $interface->fetch('Omeka/view-files.tpl'),
+			];
+		}
+		$this->loadSubjects();
+		if (!empty($interface->getVariable('subjects'))) {
+			$moreDetailsOptions['subjects'] = [
+				'label' => 'Subjects',
+				'body' => $interface->fetch('RecordDrivers/Omeka/view-subjects.tpl'),
+			];
+		}
+
+		if ($interface->getVariable('showStaffView')) {
+			$moreDetailsOptions['staff'] = [
+				'label' => 'Staff View',
+				'onShow' => "AspenDiscovery.Omeka.getStaffView('$this->id');",
+				'body' => '<div id="staffViewPlaceHolder">Loading Staff View.</div>',
+			];
+		}
+
+		return $this->filterAndSortMoreDetailsOptions($moreDetailsOptions);
+	}
+
+	public function getRecordActions(): array {
+		$publicUrl = $this->getPublicUrl();
+		if ($publicUrl == null) {
+			return [];
+		}
+		$setting = $this->getSetting();
+		return [
+			[
+				'title' => translate([
+					'text' => 'View Online',
+					'isPublicFacing' => true,
+				]),
+				'url' => $publicUrl,
+				'requireLogin' => false,
+				'type' => 'access_online',
+				'alt' => translate([
+					'text' => 'Available online from %1%',
+					1 => $setting->name,
+					'isPublicFacing' => true,
+				]),
+				'target' => '_blank',
+			],
+		];
 	}
 
 	private function getFormatFromMediaType(): string {
@@ -292,5 +367,88 @@ class OmekaRecordDriver extends RecordInterface {
 			'available' => true,
 			'class' => 'available',
 		];
+	}
+
+	private function getStaffViewExtract(): ?object {
+		if ($this->omekaRawMetadata == null) {
+			return null;
+		}
+		$extract = json_decode(json_encode($this->omekaRawMetadata));
+		$mediaList = $extract->{'aspen:media'} ?? null;
+		$hasNoMediaList = empty($mediaList) || !is_array($mediaList);
+		if ($hasNoMediaList) {
+			return $extract;
+		}
+		foreach ($mediaList as $media) {
+			if (!is_object($media)) {
+				continue;
+			}
+			self::removeFileMetadata($media);
+		}
+		$extract->{'aspen:media'} = $mediaList;
+		return $extract;
+	}
+
+	private static function removeFileMetadata(object $media): void {
+		unset($media->element_texts);
+		$dublinCoreKeys = array_filter(array_keys(get_object_vars($media)), fn($key) => str_starts_with($key, 'dcterms:'));
+		foreach ($dublinCoreKeys as $key) {
+			unset($media->{$key});
+		}
+	}
+
+	public function getMediaFiles(): array {
+		$mediaList = $this->omekaRawMetadata->{'aspen:media'} ?? null;
+		$hasNoMediaList = empty($mediaList) || !is_array($mediaList);
+		if ($hasNoMediaList) {
+			return [];
+		}
+		$mediaFiles = [];
+		foreach ($mediaList as $media) {
+			if (!is_object($media)) {
+				continue;
+			}
+			$mediaFile = self::describeMediaFile($media);
+			if ($mediaFile == null) {
+				continue;
+			}
+			$mediaFiles[] = $mediaFile;
+		}
+		return $mediaFiles;
+	}
+
+	public static function describeMediaFile(object $media): ?array {
+		if (self::isClassicResource($media)) {
+			$fileUrls = $media->file_urls ?? null;
+			$url = self::getFirstWebUrl([$fileUrls->original ?? null, $fileUrls->fullsize ?? null]);
+			$thumbnailUrl = self::getFirstWebUrl([$fileUrls->square_thumbnail ?? null, $fileUrls->thumbnail ?? null]);
+			$mimeType = $media->mime_type ?? '';
+		} else {
+			$thumbnailUrls = $media->{'o:thumbnail_urls'} ?? null;
+			$url = self::getFirstWebUrl([$media->{'o:original_url'} ?? null]);
+			$thumbnailUrl = self::getFirstWebUrl([$thumbnailUrls->square ?? null, $thumbnailUrls->medium ?? null]);
+			$mimeType = $media->{'o:media_type'} ?? '';
+		}
+		$hasNoUrl = $url == null && $thumbnailUrl == null;
+		if ($hasNoUrl) {
+			return null;
+		}
+		return [
+			'url' => $url ?? $thumbnailUrl,
+			'thumbnailUrl' => $thumbnailUrl,
+			'title' => self::getAllLiteralValuesFrom($media, 'dcterms:title')[0] ?? '',
+			'description' => self::getAllLiteralValuesFrom($media, 'dcterms:description')[0] ?? '',
+			'format' => self::getFormatForMediaType($mimeType),
+		];
+	}
+
+	private static function getFirstWebUrl(array $candidates): ?string {
+		foreach ($candidates as $candidate) {
+			$isWebUrl = is_string($candidate) && preg_match('~^https?://~i', $candidate) === 1;
+			if ($isWebUrl) {
+				return $candidate;
+			}
+		}
+		return null;
 	}
 }
