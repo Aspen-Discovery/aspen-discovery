@@ -4385,6 +4385,7 @@ class MyAccount_AJAX extends JSON_Action {
 			'hoopla' => 'Hoopla',
 			'axis360' => 'Boundless',
 			'palace_project' => 'Palace Project',
+			'borrowbox' => 'BorrowBox',
 			default => 'Unknown'
 		};
 
