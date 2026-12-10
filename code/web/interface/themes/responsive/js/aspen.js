@@ -7819,6 +7819,35 @@ AspenDiscovery.Admin = (function () {
 				$("#propertyRowlibraryId").hide();
 			}
 		},
+		updateOmekaFields: function () {
+			var omekaSOnlyRows = $('#propertyRowsiteSlug, #propertyRowapiKeyIdentity');
+			var isClassic = $('#apiVersionSelect').val() === 'classic';
+			if (isClassic) {
+				omekaSOnlyRows.hide();
+			} else {
+				omekaSOnlyRows.show();
+			}
+		},
+		updateOmekaScopeFields: function (includeAllCheckbox) {
+			var checkbox = $(includeAllCheckbox);
+			var itemSetIds = $('#itemSetIds');
+			var gridRow = checkbox.closest('tr');
+			if (gridRow.length) {
+				itemSetIds = gridRow.find('input[name*="_itemSetIds["]');
+			}
+			var includeAllItemSets = checkbox.prop('checked');
+			itemSetIds.prop('readonly', includeAllItemSets);
+		},
+		initOmekaScopeRows: function () {
+			var includeAllSelector = 'input[name^="scopes_includeAllItemSets["]';
+			$(includeAllSelector).each(function () {
+				AspenDiscovery.Admin.updateOmekaScopeFields(this);
+			});
+			$(document).on('change', includeAllSelector, function () {
+				AspenDiscovery.Admin.updateOmekaScopeFields(this);
+			});
+			return true;
+		},
 		showCreateRoleForm: function () {
 			AspenDiscovery.Account.ajaxLightbox(Globals.path + '/Admin/AJAX?method=getCreateRoleForm', true);
 			return false;
