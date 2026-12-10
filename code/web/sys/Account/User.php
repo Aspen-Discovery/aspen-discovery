@@ -4992,21 +4992,26 @@ class User extends DataObject {
 			]);
 		}
 
-		if (array_key_exists('Open Archives', $enabledModules)) {
+		if (Module::usesOpenArchivesIndex()) {
 			$sections['open_archives'] = new AdminSection('Open Archives');
-			$sections['open_archives']->addAction(new AdminAction('Collections', 'Define collections to be loaded into Aspen Discovery.', '/OpenArchives/Collections'), 'Administer Open Archives');
+			$hasOpenArchivesCollections = array_key_exists('Open Archives', $enabledModules);
+			if ($hasOpenArchivesCollections) {
+				$sections['open_archives']->addAction(new AdminAction('Collections', 'Define collections to be loaded into Aspen Discovery.', '/OpenArchives/Collections'), 'Administer Open Archives');
+			}
 			$sections['open_archives']->addAction(new AdminAction('Open Archives Facet Settings', 'Define facets for open archives searches.', '/OpenArchives/OpenArchivesFacets'), [
 				'Administer All Open Archives Facet Settings',
 				'Administer Library Open Archives Facet Settings',
 			]);
-			$sections['open_archives']->addAction(new AdminAction('Indexing Log', 'View the indexing log for Open Archives.', '/OpenArchives/IndexingLog'), [
-				'View System Reports',
-				'View Indexing Logs',
-			]);
-			$sections['open_archives']->addAction(new AdminAction('Dashboard', 'View the usage dashboard for Open Archives integration.', '/OpenArchives/Dashboard'), [
-				'View Dashboards',
-				'View System Reports',
-			]);
+			if ($hasOpenArchivesCollections) {
+				$sections['open_archives']->addAction(new AdminAction('Indexing Log', 'View the indexing log for Open Archives.', '/OpenArchives/IndexingLog'), [
+					'View System Reports',
+					'View Indexing Logs',
+				]);
+				$sections['open_archives']->addAction(new AdminAction('Dashboard', 'View the usage dashboard for Open Archives integration.', '/OpenArchives/Dashboard'), [
+					'View Dashboards',
+					'View System Reports',
+				]);
+			}
 		}
 
 		if (array_key_exists('Events', $enabledModules)) {
