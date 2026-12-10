@@ -165,9 +165,11 @@ function getCommunityTranslations(array $terms, Language $activeLanguage): array
 		$response = $communityContentCurlWrapper->curlPostPage($url, $body);
 		if ($response) {
 			$jsonResponse = json_decode($response);
-			if (!empty($jsonResponse->translations) && $jsonResponse->success) {
+			// Current community servers wrap API responses in "result", older ones return it directly.
+			$result = $jsonResponse->result ?? $jsonResponse;
+			if (!empty($result->translations) && $result->success) {
 				$translatedInCommunity = true;
-				$translatedTerms = $jsonResponse->translations;
+				$translatedTerms = $result->translations;
 			}
 		}
 	}
