@@ -121,11 +121,202 @@ public class OmekaExtractor {
 		}
 	}
 
+	private void processItems(JSONArray items, HashMap<Long, OmekaTitle> existingTitles) {
+		for (int i = 0; i < items.length(); i++) {
+			if (passWasStopped) {
+				return;
+			}
+			JSONObject item = items.optJSONObject(i);
+			if (item == null) {
+				continue;
+			}
+			processItem(item, existingTitles);
+		}
+	}
+
+	private void processItem(JSONObject item, HashMap<Long, OmekaTitle> existingTitles) {
+		try {
+			long omekaId = getItemId(item);
+			boolean alreadyProcessedThisRun = !processedOmekaIds.add(omekaId);
+			if (alreadyProcessedThisRun) {
+				return;
+			}
+			logEntry.incNumProducts(1);
+			OmekaTitle existingTitle = existingTitles.get(omekaId);
+			boolean isNewTitle = existingTitle == null;
+			if (!isNewTitle) {
+				existingTitle.setFoundInExport(true);
+			}
+
+			String publicFlagKey = OmekaMetadata.isClassicItem(item) ? "public" : PUBLIC_FLAG_KEY;
+			boolean isPublic = item.optBoolean(publicFlagKey, true);
+			if (!isPublic) {
+				skipPrivateItem(existingTitle);
+				return;
+			}
+
+			String rawItem = item.toString();
+			checksumCalculator.reset();
+			checksumCalculator.update(rawItem.getBytes(StandardCharsets.UTF_8));
+			long rawChecksum = checksumCalculator.getValue();
+			long rawResponseLength = rawItem.length();
+
+			boolean titleWasDeleted = !isNewTitle && existingTitle.isDeleted();
+			boolean titleChanged = !isNewTitle && (existingTitle.getChecksum() != rawChecksum || existingTitle.getRawResponseLength() != rawResponseLength);
+
+			boolean titleIsUnchanged = !isNewTitle && !titleChanged && !titleWasDeleted;
+			boolean skipUnchangedTitle = titleIsUnchanged && passType != PassType.FULL_RELOAD;
+			if (skipUnchangedTitle) {
+				updateLastSeenStmt.setLong(1, startTimeForLogging);
+				updateLastSeenStmt.setLong(2, existingTitle.getId());
+				updateLastSeenStmt.executeUpdate();
+				logEntry.incSkipped();
+				return;
+			}
+
+			boolean hasPrivateTitle = OmekaMetadata.hasPrivateValue(item, "dcterms:title");
+			if (hasPrivateTitle) {
+				item.remove("o:title");
+			}
+			OmekaMetadata.removePrivateValues(item);
+			boolean mediaAttached = attachMedia(item);
+			if (!mediaAttached) {
+				return;
+			}
+			JSONObject primaryMedia = item.optJSONObject(PRIMARY_MEDIA_KEY);
+			String mediaType = OmekaMetadata.getPrimaryMediaType(primaryMedia);
+			String thumbnailUrl = getThumbnailUrl(primaryMedia);
+			String rawResponse = item.toString();
+
+			String title = getTitleForItem(item);
+
+			long checksumToStore = mediaReadWasShort ? 0 : rawChecksum;
+			if (!isNewTitle) {
+				updateTitle(existingTitle.getId(), title, mediaType, thumbnailUrl, checksumToStore, rawResponseLength, rawResponse);
+				indexTitle(item, existingTitle.getId());
+				return;
+			}
+			long titleId = addTitle(omekaId, title, mediaType, thumbnailUrl, checksumToStore, rawResponseLength, rawResponse);
+			boolean titleWasNotAdded = titleId == -1;
+			if (titleWasNotAdded) {
+				logEntry.incErrors("Could not add Omeka item " + omekaId + " to the database, did not get the Aspen ID back");
+				return;
+			}
+			indexTitle(item, titleId);
+		} catch (DataTruncation e) {
+			logEntry.addNote("Omeka item contained invalid data " + OmekaMetadata.escapeHtml(e.toString()));
+		} catch (Exception e) {
+			logEntry.incErrors("Error processing Omeka item " + OmekaMetadata.escapeHtml(e.toString()));
+		}
+	}
+
+	private void skipPrivateItem(OmekaTitle existingTitle) throws SQLException {
+		logEntry.incSkipped();
+		boolean hasActiveTitle = existingTitle != null && !existingTitle.isDeleted();
+		if (!hasActiveTitle) {
+			return;
+		}
+		boolean titleWasRemoved = removeTitle(existingTitle.getId());
+		if (titleWasRemoved) {
+			logEntry.incDeleted();
+		}
+	}
+
+	private long addTitle(long omekaId, String title, String mediaType, String thumbnailUrl, long rawChecksum, long rawResponseLength, String rawResponse) throws SQLException {
+		addTitleStmt.setLong(1, setting.getId());
+		addTitleStmt.setLong(2, omekaId);
+		addTitleStmt.setString(3, title);
+		addTitleStmt.setString(4, mediaType);
+		addTitleStmt.setString(5, thumbnailUrl);
+		addTitleStmt.setLong(6, rawChecksum);
+		addTitleStmt.setLong(7, rawResponseLength);
+		addTitleStmt.setString(8, rawResponse);
+		addTitleStmt.setLong(9, startTimeForLogging);
+		addTitleStmt.executeUpdate();
+		ResultSet generatedKeys = addTitleStmt.getGeneratedKeys();
+		if (!generatedKeys.next()) {
+			return -1;
+		}
+		logEntry.incAdded();
+		return generatedKeys.getLong(1);
+	}
+
+	private void updateTitle(long titleId, String title, String mediaType, String thumbnailUrl, long rawChecksum, long rawResponseLength, String rawResponse) throws SQLException {
+		updateTitleStmt.setString(1, title);
+		updateTitleStmt.setString(2, mediaType);
+		updateTitleStmt.setString(3, thumbnailUrl);
+		updateTitleStmt.setLong(4, rawChecksum);
+		updateTitleStmt.setLong(5, rawResponseLength);
+		updateTitleStmt.setString(6, rawResponse);
+		updateTitleStmt.setLong(7, startTimeForLogging);
+		updateTitleStmt.setLong(8, titleId);
+		updateTitleStmt.executeUpdate();
+		logEntry.incUpdated();
+	}
+
 	private long getItemId(JSONObject item) {
 		if (OmekaMetadata.isClassicItem(item)) {
 			return item.getLong("id");
 		}
 		return item.getLong("o:id");
+	}
+
+	private String getThumbnailUrl(JSONObject primaryMedia) {
+		if (primaryMedia == null) {
+			return null;
+		}
+		JSONObject thumbnailUrls = primaryMedia.optJSONObject("o:thumbnail_urls");
+		if (thumbnailUrls != null) {
+			return AspenStringUtils.trimTo(750, thumbnailUrls.optString("large", null));
+		}
+		JSONObject fileUrls = primaryMedia.optJSONObject("file_urls");
+		if (fileUrls == null) {
+			return null;
+		}
+		return AspenStringUtils.trimTo(750, fileUrls.optString("fullsize", null));
+	}
+
+	private String getTitleForItem(JSONObject item) {
+		String title = OmekaMetadata.getFirstLiteralText(item, "dcterms:title");
+		if (title == null) {
+			title = OmekaMetadata.stripHtml(item.optString("o:title", ""));
+		}
+		boolean titleIsMissing = title.isEmpty() || title.equals("null");
+		if (titleIsMissing) {
+			return "Untitled";
+		}
+		return AspenStringUtils.trimTo(750, title);
+	}
+
+	private HashSet<String> getItemSetIdsForItem(JSONObject item) {
+		if (OmekaMetadata.isClassicItem(item)) {
+			return getCollectionIdsForClassicItem(item);
+		}
+		HashSet<String> itemSetIds = new HashSet<>();
+		JSONArray itemSets = item.optJSONArray("o:item_set");
+		if (itemSets == null) {
+			return itemSetIds;
+		}
+		for (int i = 0; i < itemSets.length(); i++) {
+			JSONObject itemSet = itemSets.optJSONObject(i);
+			boolean hasId = itemSet != null && itemSet.has("o:id");
+			if (!hasId) {
+				continue;
+			}
+			itemSetIds.add(Long.toString(itemSet.getLong("o:id")));
+		}
+		return itemSetIds;
+	}
+
+	private HashSet<String> getCollectionIdsForClassicItem(JSONObject item) {
+		HashSet<String> collectionIds = new HashSet<>();
+		JSONObject collection = item.optJSONObject("collection");
+		boolean hasCollection = collection != null && collection.has("id");
+		if (!hasCollection) {
+			return collectionIds;
+		}
+		collectionIds.add(Long.toString(collection.getLong("id")));
+		return collectionIds;
 	}
 
 	private boolean attachMedia(JSONObject item) {
@@ -508,5 +699,37 @@ public class OmekaExtractor {
 			lastRequestFailure = e.getClass().getSimpleName();
 			return null;
 		}
+	}
+
+	private boolean removeTitle(long titleId) throws SQLException {
+		boolean removedFromIndex = getOpenArchivesIndexer().deleteTitle(titleId);
+		if (!removedFromIndex) {
+			return false;
+		}
+		markTitleDeletedStmt.setLong(1, titleId);
+		markTitleDeletedStmt.executeUpdate();
+		return true;
+	}
+
+	private void indexTitle(JSONObject itemDetails, long titleId) {
+		if (itemDetails == null) {
+			return;
+		}
+		indexedTitleIds.add(titleId);
+		getOpenArchivesIndexer().indexTitle(itemDetails, titleId, getItemId(itemDetails), getTitleForItem(itemDetails), getItemSetIdsForItem(itemDetails));
+	}
+
+	private OmekaOpenArchivesIndexer getOpenArchivesIndexer() {
+		if (openArchivesIndexer != null) {
+			return openArchivesIndexer;
+		}
+		try {
+			openArchivesIndexer = new OmekaOpenArchivesIndexer(setting, aspenConn, configIni, logEntry);
+		} catch (SQLException e) {
+			logEntry.incErrors("Open archives indexer could not be initialized properly", e);
+			logEntry.saveResults();
+			System.exit(1);
+		}
+		return openArchivesIndexer;
 	}
 }
