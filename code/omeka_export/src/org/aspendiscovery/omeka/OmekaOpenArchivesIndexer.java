@@ -155,6 +155,18 @@ class OmekaOpenArchivesIndexer {
 		return defaultValue;
 	}
 
+	void indexTitle(JSONObject itemDetails, long titleId, long omekaId, String title, HashSet<String> itemSetIds) {
+		String publicUrl = setting.getPublicUrl(omekaId);
+		try {
+			long recordId = getOrCreateRecordId(titleId, publicUrl);
+			updateServer.add(buildDocument(itemDetails, titleId, recordId, publicUrl, title, itemSetIds));
+		} catch (SQLException e) {
+			recordIndexError("Error saving the open archives record for Omeka title " + titleId, e);
+		} catch (SolrServerException | IOException | RuntimeException e) {
+			recordIndexError("Error adding Omeka title " + titleId + " to the open archives index", e);
+		}
+	}
+
 	boolean deleteTitle(long titleId) {
 		try {
 			StoredRecord storedRecord = findRecord(titleId);
@@ -203,11 +215,83 @@ class OmekaOpenArchivesIndexer {
 		}
 	}
 
+	private long getOrCreateRecordId(long titleId, String publicUrl) throws SQLException, SolrServerException, IOException {
+		long now = new Date().getTime() / 1000;
+		StoredRecord storedRecord = findRecord(titleId);
+		if (storedRecord != null) {
+			removeDocumentWithOldUrl(storedRecord, publicUrl);
+			updateRecordStmt.setLong(1, sourceCollection);
+			updateRecordStmt.setString(2, publicUrl);
+			updateRecordStmt.setLong(3, now);
+			updateRecordStmt.setLong(4, storedRecord.id);
+			updateRecordStmt.executeUpdate();
+			return storedRecord.id;
+		}
+		addRecordStmt.setLong(1, sourceCollection);
+		addRecordStmt.setString(2, publicUrl);
+		addRecordStmt.setLong(3, now);
+		addRecordStmt.setLong(4, titleId);
+		addRecordStmt.executeUpdate();
+		ResultSet generatedKeys = addRecordStmt.getGeneratedKeys();
+		boolean hasGeneratedKey = generatedKeys.next();
+		if (!hasGeneratedKey) {
+			generatedKeys.close();
+			throw new SQLException("Did not get an id back for the open archives record of Omeka title " + titleId);
+		}
+		long newRecordId = generatedKeys.getLong(1);
+		generatedKeys.close();
+		return newRecordId;
+	}
+
+	private void removeDocumentWithOldUrl(StoredRecord storedRecord, String publicUrl) throws SolrServerException, IOException {
+		boolean urlChanged = storedRecord.permanentUrl != null && !storedRecord.permanentUrl.equals(publicUrl);
+		if (!urlChanged) {
+			return;
+		}
+		updateServer.deleteByQuery("id:\"" + storedRecord.id + "\"");
+	}
+
 	private StoredRecord findRecord(long titleId) throws SQLException {
 		getRecordForTitleStmt.setLong(1, titleId);
 		ResultSet recordRS = getRecordForTitleStmt.executeQuery();
 		StoredRecord storedRecord = recordRS.next() ? new StoredRecord(recordRS.getLong("id"), recordRS.getString("permanentUrl")) : null;
 		recordRS.close();
 		return storedRecord;
+	}
+
+	private SolrInputDocument buildDocument(JSONObject itemDetails, long titleId, long recordId, String publicUrl, String title, HashSet<String> itemSetIds) {
+		SolrInputDocument doc = new SolrInputDocument();
+		doc.addField("id", Long.toString(recordId));
+		doc.addField("identifier", publicUrl);
+		doc.addField("aspen_record_id", "omeka:" + titleId);
+		doc.addField("collection_id", collectionId);
+		doc.addField("collection_name", setting.getName());
+		doc.addField("last_indexed", new Date());
+
+		String mediaType = OmekaMetadata.getPrimaryMediaType(itemDetails.optJSONObject(PRIMARY_MEDIA_KEY));
+		doc.addField("type", OmekaMetadata.getFormatForMediaType(mediaType));
+		doc.addField("title", OmekaMetadata.stripHtml(title));
+		doc.addField("creator", OmekaMetadata.getAllLiteralTexts(itemDetails, "dcterms:creator"));
+		doc.addField("contributor", OmekaMetadata.getAllLiteralTexts(itemDetails, "dcterms:contributor"));
+
+		HashSet<String> subjects = OmekaMetadata.getAllLiteralTexts(itemDetails, "dcterms:subject");
+		if (setting.indexesFileMetadata()) {
+			subjects.addAll(OmekaMetadata.splitHtmlValues(OmekaMetadata.getAllMediaLiteralValues(itemDetails, "dcterms:subject")));
+			doc.addField("file_text", OmekaMetadata.getAllMediaTexts(itemDetails));
+		}
+		doc.addField("subject", subjects);
+
+		doc.addField("description", OmekaMetadata.getFirstLiteralText(itemDetails, "dcterms:description"));
+		doc.addField("coverage", OmekaMetadata.getAllLiteralTexts(itemDetails, "dcterms:coverage"));
+		doc.addField("publisher", OmekaMetadata.getAllLiteralTexts(itemDetails, "dcterms:publisher"));
+		doc.addField("format", OmekaMetadata.getAllLiteralTexts(itemDetails, "dcterms:format"));
+		doc.addField("language", OmekaMetadata.getFirstLiteralText(itemDetails, "dcterms:language"));
+		doc.addField("source", OmekaMetadata.getAllLiteralTexts(itemDetails, "dcterms:source"));
+		doc.addField("relation", OmekaMetadata.getAllLiteralTexts(itemDetails, "dcterms:relation"));
+		doc.addField("rights", OmekaMetadata.getFirstLiteralText(itemDetails, "dcterms:rights"));
+		doc.addField("date_text", OmekaMetadata.getFirstLiteralText(itemDetails, "dcterms:date"));
+		doc.addField("geographic", OmekaMetadata.getAllLiteralTexts(itemDetails, "dcterms:spatial"));
+		doc.addField("scope_has_related_records", scopeMap.getScopeNames(setting.getId(), itemSetIds));
+		return doc;
 	}
 }
