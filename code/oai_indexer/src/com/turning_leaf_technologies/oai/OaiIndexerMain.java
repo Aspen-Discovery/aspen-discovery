@@ -141,7 +141,7 @@ public class OaiIndexerMain {
 
 		if (fullReload) {
 			try {
-				updateServer.deleteByQuery("*:*");
+				updateServer.deleteByQuery("*:* -collection_id:omeka_*");
 				//3-19-2019 Don't commit so the index does not get cleared during run (but will clear at the end).
 			} catch (BaseHttpSolrClient.RemoteSolrException rse) {
 				logger.error("Solr is not running properly, try restarting", rse);
