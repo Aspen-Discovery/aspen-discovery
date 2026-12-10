@@ -38,6 +38,7 @@ class ExploreMore {
 		global $interface;
 
 		global $library;
+		global $locationSingleton;
 		global $enabledModules;
 		$exploreMoreOptions = [
 			'sampleRecords' => [],
@@ -75,7 +76,7 @@ class ExploreMore {
 
 		$exploreMoreOptions = $this->loadListOptions($activeSection, $exploreMoreOptions, $searchTerm, $appliedTheme);
 
-		if (array_key_exists('Open Archives', $enabledModules) && $library->enableOpenArchives) {
+		if ($library->hasOpenArchivesSearch($locationSingleton->getActiveLocation())) {
 			$exploreMoreOptions = $this->loadOpenArchiveOptions($activeSection, $exploreMoreOptions, $searchTerm, $appliedTheme);
 		}
 

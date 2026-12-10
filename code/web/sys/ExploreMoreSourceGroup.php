@@ -27,7 +27,8 @@ class ExploreMoreSourceGroup extends DataObject {
 			foreach ($allEntries as $entry) {
 				$sourceName = $entry->getSourceName();
 				$okToInclude = match ($sourceName) {
-					'CloudSource', 'EBSCO EDS', 'EBSCOhost', 'Events', 'Gale', 'Genealogy', 'Open Archives', 'Series', 'Summon', 'Web Indexer' => array_key_exists($sourceName, $enabledModules),
+					'CloudSource', 'EBSCO EDS', 'EBSCOhost', 'Events', 'Gale', 'Genealogy', 'Series', 'Summon', 'Web Indexer' => array_key_exists($sourceName, $enabledModules),
+					'Open Archives' => Module::usesOpenArchivesIndex(),
 					default => true,
 				};
 				if ($okToInclude) {

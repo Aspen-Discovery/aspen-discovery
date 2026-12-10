@@ -4958,6 +4958,21 @@ class User extends DataObject {
 			]);
 		}
 
+		if (array_key_exists('Omeka', $enabledModules)) {
+			$sections['omeka'] = new AdminSection('Omeka');
+			$omekaSettingsAction = new AdminAction('Settings', 'Define connection information between Omeka and Aspen Discovery.', '/Omeka/Settings');
+			$omekaScopesAction = new AdminAction('Scopes', 'Define which records are loaded for each library and location.', '/Omeka/Scopes');
+			if ($sections['omeka']->addAction($omekaSettingsAction, 'Administer Omeka')) {
+				$omekaSettingsAction->addSubAction($omekaScopesAction, 'Administer Omeka');
+			} else {
+				$sections['omeka']->addAction($omekaScopesAction, 'Administer Omeka');
+			}
+			$sections['omeka']->addAction(new AdminAction('Indexing Log', 'View the indexing log for Omeka.', '/Omeka/IndexingLog'), [
+				'View System Reports',
+				'View Indexing Logs',
+			]);
+		}
+
 		if (array_key_exists('Side Loads', $enabledModules)) {
 			$sections['side_loads'] = new AdminSection('Side Loads');
 			$sideLoadsSettingsAction = new AdminAction('Settings', 'Define connection information between Side Loads and Aspen Discovery.', '/SideLoads/SideLoads');
@@ -4977,21 +4992,26 @@ class User extends DataObject {
 			]);
 		}
 
-		if (array_key_exists('Open Archives', $enabledModules)) {
+		if (Module::usesOpenArchivesIndex()) {
 			$sections['open_archives'] = new AdminSection('Open Archives');
-			$sections['open_archives']->addAction(new AdminAction('Collections', 'Define collections to be loaded into Aspen Discovery.', '/OpenArchives/Collections'), 'Administer Open Archives');
+			$hasOpenArchivesCollections = array_key_exists('Open Archives', $enabledModules);
+			if ($hasOpenArchivesCollections) {
+				$sections['open_archives']->addAction(new AdminAction('Collections', 'Define collections to be loaded into Aspen Discovery.', '/OpenArchives/Collections'), 'Administer Open Archives');
+			}
 			$sections['open_archives']->addAction(new AdminAction('Open Archives Facet Settings', 'Define facets for open archives searches.', '/OpenArchives/OpenArchivesFacets'), [
 				'Administer All Open Archives Facet Settings',
 				'Administer Library Open Archives Facet Settings',
 			]);
-			$sections['open_archives']->addAction(new AdminAction('Indexing Log', 'View the indexing log for Open Archives.', '/OpenArchives/IndexingLog'), [
-				'View System Reports',
-				'View Indexing Logs',
-			]);
-			$sections['open_archives']->addAction(new AdminAction('Dashboard', 'View the usage dashboard for Open Archives integration.', '/OpenArchives/Dashboard'), [
-				'View Dashboards',
-				'View System Reports',
-			]);
+			if ($hasOpenArchivesCollections) {
+				$sections['open_archives']->addAction(new AdminAction('Indexing Log', 'View the indexing log for Open Archives.', '/OpenArchives/IndexingLog'), [
+					'View System Reports',
+					'View Indexing Logs',
+				]);
+				$sections['open_archives']->addAction(new AdminAction('Dashboard', 'View the usage dashboard for Open Archives integration.', '/OpenArchives/Dashboard'), [
+					'View Dashboards',
+					'View System Reports',
+				]);
+			}
 		}
 
 		if (array_key_exists('Events', $enabledModules)) {

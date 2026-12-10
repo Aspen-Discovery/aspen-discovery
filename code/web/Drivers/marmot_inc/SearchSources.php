@@ -90,7 +90,7 @@ class SearchSources {
 					$searchCloudSource = $library->getCloudSourceSettingId() > 0;
 				}
 			}
-			$searchOpenArchives = array_key_exists('Open Archives', $enabledModules) && $library->enableOpenArchives == 1;
+			$searchOpenArchives = $library->hasOpenArchivesSearch($location);
 			$searchTalpa = array_key_exists('Talpa Search', $enabledModules) && $library->enableTalpaSearch == 1;
 			$searchCourseReserves = $library->enableCourseReserves == 2;
 			$searchSeries = array_key_exists('Series', $enabledModules) && $library->useSeriesSearchIndex == 1;

@@ -11,7 +11,6 @@ require_once ROOT_DIR . '/sys/Administration/PermissionGroupPermission.php';
 class Admin_PermissionsReport extends Admin_Admin {
 	function launch(): void {
 		global $interface;
-		global $enabledModules;
 
 		$roles = [];
 		$role = new Role();
@@ -30,7 +29,7 @@ class Admin_PermissionsReport extends Admin_Admin {
 		]);
 		$permission->find();
 		while ($permission->fetch()) {
-			if (!empty($permission->requiredModule) && !array_key_exists($permission->requiredModule, $enabledModules)) {
+			if (!$permission->isForEnabledModule()) {
 				continue;
 			}
 			if ($permission->name == 'Administer ProPay') {

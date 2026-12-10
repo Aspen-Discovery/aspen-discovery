@@ -21,6 +21,9 @@ OpenArchivesKeyword:
     - geographic:
       - [ exact, 200 ]
       - [ and, 100 ]
+    - file_text:
+      - [exact, 100]
+      - [and, 50]
 
 OpenArchivesTitle:
   QueryFields:

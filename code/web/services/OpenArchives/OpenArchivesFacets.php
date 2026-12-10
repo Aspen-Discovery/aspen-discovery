@@ -88,6 +88,11 @@ class OpenArchives_OpenArchivesFacets extends ObjectEditor {
 	}
 
 	public function getRequiredModule(): ?string {
+		global $enabledModules;
+		$onlyOmekaUsesTheIndex = !array_key_exists('Open Archives', $enabledModules) && array_key_exists('Omeka', $enabledModules);
+		if ($onlyOmekaUsesTheIndex) {
+			return 'Omeka';
+		}
 		return 'Open Archives';
 	}
 }

@@ -98,7 +98,7 @@ class Admin_UsageGraphs extends Admin_AbstractUsageGraphs {
 			$dataSeries['Website Searches'] = GraphingUtils::getDataSeriesArray(count($dataSeries));
 			$userUsage->selectAdd('SUM(websiteSearches) as sumWebsiteSearches');
 		}
-		if (array_key_exists('Open Archives', $enabledModules) && ($stat == 'openArchivesSearches' || $stat == 'searches')) {
+		if (Module::usesOpenArchivesIndex() && ($stat == 'openArchivesSearches' || $stat == 'searches')) {
 			$dataSeries['Open Archives Searches'] = GraphingUtils::getDataSeriesArray(count($dataSeries));
 			$userUsage->selectAdd('SUM(openArchivesSearches) as sumOpenArchivesSearches');
 		}
@@ -198,7 +198,7 @@ class Admin_UsageGraphs extends Admin_AbstractUsageGraphs {
 				/** @noinspection PhpUndefinedFieldInspection */
 				$dataSeries['Website Searches']['data'][$curPeriod] = $userUsage->sumWebsiteSearches;
 			}
-			if (array_key_exists('Open Archives', $enabledModules) && ($stat == 'openArchivesSearches' || $stat == 'searches')) {
+			if (Module::usesOpenArchivesIndex() && ($stat == 'openArchivesSearches' || $stat == 'searches')) {
 				/** @noinspection PhpUndefinedFieldInspection */
 				$dataSeries['Open Archives Searches']['data'][$curPeriod] = $userUsage->sumOpenArchivesSearches;
 			}

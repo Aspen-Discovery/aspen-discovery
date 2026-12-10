@@ -19,7 +19,7 @@
 			</label>
 		</div>
 		{if array_key_exists('Axis 360', $enabledModules) || array_key_exists('EBSCO EDS', $enabledModules) || array_key_exists('EBSCOhost', $enabledModules) || array_key_exists('Summon', $enabledModules) || array_key_exists('OverDrive', $enabledModules)
-		 || array_key_exists('Palace Project', $enabledModules) || array_key_exists('Hoopla', $enabledModules) || array_key_exists('Side Loads', $enabledModules) || array_key_exists('Cloud Library', $enabledModules) || array_key_exists('Web Indexer', $enabledModules) || array_key_exists('Events', $enabledModules) || array_key_exists('Open Archives', $enabledModules)
+		 || array_key_exists('Palace Project', $enabledModules) || array_key_exists('Hoopla', $enabledModules) || array_key_exists('Side Loads', $enabledModules) || array_key_exists('Cloud Library', $enabledModules) || array_key_exists('Web Indexer', $enabledModules) || array_key_exists('Events', $enabledModules) || array_key_exists('Open Archives', $enabledModules) || array_key_exists('Omeka', $enabledModules)
 		 || array_key_exists('Web Indexer', $enabledModules) || array_key_exists('Gale', $enabledModules)}
 		<div>
 			<label>
@@ -48,7 +48,7 @@
 				{if array_key_exists('Hoopla', $enabledModules)}
 					<li>{translate text="Hoopla" isPublicFacing=true}</li>
 				{/if}
-				{if array_key_exists('Open Archives', $enabledModules)}
+				{if array_key_exists('Open Archives', $enabledModules) || array_key_exists('Omeka', $enabledModules)}
 					<li>{translate text="Open Archives" isPublicFacing=true}</li>
 				{/if}
 				{if array_key_exists('OverDrive', $enabledModules)}
