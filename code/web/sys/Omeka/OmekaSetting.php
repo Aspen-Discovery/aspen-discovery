@@ -157,6 +157,103 @@ class OmekaSetting extends DataObject {
 		return $structure;
 	}
 
+	public function update(string $context = '') : int|bool {
+		if ($this->hasIndexedDataChanged()) {
+			$this->flagFullUpdate();
+		}
+		$ret = parent::update();
+		if ($ret === FALSE) {
+			return $ret;
+		}
+		$this->saveScopes();
+		return $ret;
+	}
+
+	private function flagFullUpdate(): void {
+		$this->runFullUpdate = 1;
+		$updateWritesChangedFieldsOnly = !empty($this->_changedFields);
+		if ($updateWritesChangedFieldsOnly) {
+			$this->_changedFields[] = 'runFullUpdate';
+		}
+	}
+
+	private function hasIndexedDataChanged(): bool {
+		if (empty($this->id)) {
+			return false;
+		}
+		$storedSetting = new OmekaSetting();
+		$storedSetting->id = $this->id;
+		if (!$storedSetting->find(true)) {
+			return false;
+		}
+		foreach (['indexFileMetadata', 'baseUrl', 'siteSlug', 'apiVersion'] as $field) {
+			if ($storedSetting->$field != $this->$field) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public function requestFullUpdate(): void {
+		$this->runFullUpdate = 1;
+		$this->_changedFields = ['runFullUpdate'];
+		$this->update();
+	}
+
+	public static function requestFullUpdateForSetting($settingId): void {
+		if (empty($settingId)) {
+			return;
+		}
+		$setting = new OmekaSetting();
+		$setting->id = $settingId;
+		if (!$setting->find(true)) {
+			return;
+		}
+		$setting->requestFullUpdate();
+	}
+
+	public function insert(string $context = '') : int|bool {
+		$ret = parent::insert();
+		if ($ret === FALSE) {
+			return $ret;
+		}
+		if (empty($this->_scopes)) {
+			$allScope = new OmekaScope();
+			$allScope->settingId = $this->id;
+			$allScope->name = "All Records";
+			$allScope->includeAllItemSets = 1;
+			$this->_scopes = [$allScope];
+		}
+		$this->saveScopes();
+		return $ret;
+	}
+
+	public function delete(bool $useWhere = false, bool $hardDelete = false) : bool|int {
+		$deletingSingleSetting = !$useWhere && !empty($this->id);
+		if ($deletingSingleSetting) {
+			$this->deleteScopes();
+		}
+		return parent::delete($useWhere, $hardDelete);
+	}
+
+	private function deleteScopes(): void {
+		$scope = new OmekaScope();
+		$scope->settingId = $this->id;
+		$scopes = $scope->fetchAll();
+		foreach ($scopes as $scopeToDelete) {
+			$scopeToDelete->delete();
+		}
+	}
+
+	public function saveScopes() : void {
+		$hasScopesToSave = isset($this->_scopes) && is_array($this->_scopes);
+		if (!$hasScopesToSave) {
+			return;
+		}
+		$this->saveOneToManyOptions($this->_scopes, 'settingId');
+		unset($this->_scopes);
+	}
+
 	public function __get($name) {
 		if ($name != "scopes") {
 			return parent::__get($name);
