@@ -83,6 +83,26 @@ public class OmekaExtractor {
 		startTimeForLogging = startTime.getTime() / 1000;
 	}
 
+	private void clearFullUpdateRequest() throws SQLException {
+		boolean fullUpdateWasRequested = passType == PassType.FULL_RELOAD && setting.doFullReload();
+		if (!fullUpdateWasRequested) {
+			return;
+		}
+		PreparedStatement clearFullUpdateStmt = aspenConn.prepareStatement("UPDATE omeka_settings SET runFullUpdate = 0, lastUpdateOfAllRecords = 0 WHERE id = ?");
+		clearFullUpdateStmt.setLong(1, setting.getId());
+		clearFullUpdateStmt.executeUpdate();
+		clearFullUpdateStmt.close();
+		logEntry.addNote("Disabling Run Full Update option at the start of the full update.");
+	}
+
+	private void requestFullUpdate() throws SQLException {
+		PreparedStatement requestFullUpdateStmt = aspenConn.prepareStatement("UPDATE omeka_settings SET runFullUpdate = 1 WHERE id = ?");
+		requestFullUpdateStmt.setLong(1, setting.getId());
+		requestFullUpdateStmt.executeUpdate();
+		requestFullUpdateStmt.close();
+		logEntry.addNote("Enabling Run Full Update option again because the extract had errors.");
+	}
+
 	private boolean readAllPages(String path, String baseQueryString, Consumer<JSONArray> pageHandler) {
 		return readPages(path, baseQueryString, pageHandler, () -> 0, -1);
 	}
@@ -701,6 +721,38 @@ public class OmekaExtractor {
 		}
 	}
 
+	private void removeTitlesNotSeenInExport(HashMap<Long, OmekaTitle> existingTitles) {
+		long previousListingTime = setting.getLastUpdateOfAllRecords();
+		int numTitlesKept = 0;
+		for (OmekaTitle existingTitle : existingTitles.values()) {
+			boolean titleNeedsNoRemoval = existingTitle.isFoundInExport() || existingTitle.isDeleted();
+			if (titleNeedsNoRemoval) {
+				continue;
+			}
+			boolean previousListingHadTitle = existingTitle.getLastSeen() >= previousListingTime;
+			if (previousListingHadTitle) {
+				numTitlesKept++;
+				continue;
+			}
+			removeUnlistedTitle(existingTitle.getId());
+		}
+		if (numTitlesKept > 0) {
+			logEntry.addNote("Omeka did not list " + numTitlesKept + " titles. They stay until a second listing in a row omits them.");
+		}
+	}
+
+	private void removeUnlistedTitle(long titleId) {
+		try {
+			boolean titleWasRemoved = removeTitle(titleId);
+			if (!titleWasRemoved) {
+				return;
+			}
+			logEntry.incDeleted();
+		} catch (Exception e) {
+			logEntry.incErrors("Error removing Omeka title " + titleId, e);
+		}
+	}
+
 	private boolean removeTitle(long titleId) throws SQLException {
 		boolean removedFromIndex = getOpenArchivesIndexer().deleteTitle(titleId);
 		if (!removedFromIndex) {
@@ -717,6 +769,45 @@ public class OmekaExtractor {
 		}
 		indexedTitleIds.add(titleId);
 		getOpenArchivesIndexer().indexTitle(itemDetails, titleId, getItemId(itemDetails), getTitleForItem(itemDetails), getItemSetIdsForItem(itemDetails));
+	}
+
+	private void resetChecksumsOfIndexedTitles() throws SQLException {
+		PreparedStatement resetChecksumStmt = aspenConn.prepareStatement("UPDATE omeka_title SET rawChecksum = 0 WHERE id = ?");
+		for (Long titleId : indexedTitleIds) {
+			resetChecksumStmt.setLong(1, titleId);
+			resetChecksumStmt.addBatch();
+		}
+		resetChecksumStmt.executeBatch();
+		resetChecksumStmt.close();
+		logEntry.addNote("The index had errors, so the " + indexedTitleIds.size() + " titles of this pass are indexed again in the next pass.");
+	}
+
+	private void setLastUpdateTimeForSetting() throws SQLException {
+		boolean fullReloadFailed = passType == PassType.FULL_RELOAD && logEntry.hasErrors();
+		if (fullReloadFailed) {
+			requestFullUpdate();
+			return;
+		}
+		if (indexHadErrors) {
+			resetChecksumsOfIndexedTitles();
+		}
+		if (logEntry.hasErrors()) {
+			logEntry.addNote("Keeping the last update time because the extract had errors.");
+			return;
+		}
+		PreparedStatement updateSettingsStmt;
+		switch (passType) {
+			case FULL_RELOAD:
+			case DAILY_SWEEP:
+				updateSettingsStmt = aspenConn.prepareStatement("UPDATE omeka_settings SET lastUpdateOfAllRecords = ? WHERE id = ?");
+				break;
+			default:
+				updateSettingsStmt = aspenConn.prepareStatement("UPDATE omeka_settings SET lastUpdateOfChangedRecords = ? WHERE id = ?");
+		}
+		updateSettingsStmt.setLong(1, startTimeForLogging);
+		updateSettingsStmt.setLong(2, setting.getId());
+		updateSettingsStmt.executeUpdate();
+		updateSettingsStmt.close();
 	}
 
 	private OmekaOpenArchivesIndexer getOpenArchivesIndexer() {
