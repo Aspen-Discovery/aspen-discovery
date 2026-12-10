@@ -5803,6 +5803,23 @@ class Library extends DataObject {
 		return $this->_omekaScopes;
 	}
 
+	public function hasOpenArchivesSearch(?Location $activeLocation = null) : bool {
+		global $enabledModules;
+		$searchesOpenArchivesCollections = array_key_exists('Open Archives', $enabledModules) && $this->enableOpenArchives == 1;
+		if ($searchesOpenArchivesCollections) {
+			return true;
+		}
+		$isOmekaEnabled = array_key_exists('Omeka', $enabledModules);
+		if (!$isOmekaEnabled) {
+			return false;
+		}
+		$libraryHasOmekaScopes = !empty($this->getOmekaScopes());
+		if ($libraryHasOmekaScopes) {
+			return true;
+		}
+		return $activeLocation != null && !empty($activeLocation->getOmekaScopes());
+	}
+
 	public function saveOmekaScopes() : void {
 		$hasOmekaScopesToSave = isset($this->_omekaScopes) && is_array($this->_omekaScopes);
 		if (!$hasOmekaScopesToSave) {
