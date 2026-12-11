@@ -188,7 +188,7 @@ class BookCoverInfo extends DataObject {
 	}
 
 	public function setSourceWidth(int $sourceWidth): void {
-		$this->sourceWidth = $sourceWidth;
+		$this->__set('sourceWidth', $sourceWidth);
 	}
 
 	public function getSourceHeight() : ?int {
@@ -196,7 +196,7 @@ class BookCoverInfo extends DataObject {
 	}
 
 	public function setSourceHeight(int $sourceHeight): void {
-		$this->sourceHeight = $sourceHeight;
+		$this->__set('sourceHeight', $sourceHeight);
 	}
 
 	public function getUploadedImage() : ?bool {
@@ -204,7 +204,7 @@ class BookCoverInfo extends DataObject {
 	}
 
 	public function setUploadedImage(bool $uploadedImage): void {
-		$this->uploadedImage = $uploadedImage;
+		$this->__set('uploadedImage', $uploadedImage);
 	}
 
 	/** @noinspection PhpUnused */
@@ -213,7 +213,7 @@ class BookCoverInfo extends DataObject {
 	}
 
 	public function setFirstLoaded(int $firstLoaded): void {
-		$this->firstLoaded = $firstLoaded;
+		$this->__set('firstLoaded', $firstLoaded);
 	}
 
 	private function getOriginalUrlPropertyForSize(string $size): ?string {
