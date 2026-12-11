@@ -1719,7 +1719,7 @@ class BookCoverProcessor {
 		if ($this->bookCoverInfo->getSourceWidth() == null || $width > $this->bookCoverInfo->getSourceWidth()) {
 			$this->bookCoverInfo->setSourceWidth($width);
 		}
-		if ($this->bookCoverInfo->getSourceHeight() == null || $width > $this->bookCoverInfo->getSourceHeight()) {
+		if ($this->bookCoverInfo->getSourceHeight() == null || $height > $this->bookCoverInfo->getSourceHeight()) {
 			$this->bookCoverInfo->setSourceHeight($height);
 		}
 		$this->bookCoverInfo->setLastUsed(time());
