@@ -2765,10 +2765,10 @@ class Sierra extends AbstractIlsDriver {
 					$message = $fineEntry->description;
 				} else {
 					if (isset($fineEntry->item)) {
-						preg_match($this->urlIdRegExp, $fineEntry->item, $m);
-						$itemIdShort = $m[1];
-						$itemId = ".i" . $itemIdShort . $this->getCheckDigit($itemIdShort);
-						if ($itemIdShort !=null ) {
+						$itemIdShort = $this->getIdFromSierraLink($fineEntry->item);
+						if (!empty($itemIdShort)) {
+							$itemIdShort = (string)$itemIdShort;
+							$itemId = ".i" . $itemIdShort . $this->getCheckDigit($itemIdShort);
 							$message = $this->getTitleByItemId($itemId, $itemIdShort);
 						} else {
 							$message = translate([
