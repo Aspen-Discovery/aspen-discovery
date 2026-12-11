@@ -1,5 +1,7 @@
 <?php
 
+use AspenDiscovery\services\Community\CommunityContentHandler;
+
 require_once ROOT_DIR . '/JSON_Action.php';
 
 class Admin_AJAX extends JSON_Action {
@@ -1388,7 +1390,8 @@ class Admin_AJAX extends JSON_Action {
 			$interface->assign('toolName', $toolName);
 
 			//Do the initial search
-			$interface->assign('communitySearchResults', $this->searchCommunitySharedContent($objectType));
+			$communityContent = new CommunityContentHandler();
+			$interface->assign('communitySearchResults', $communityContent->searchCommunitySharedContent($objectType));
 
 			return [
 				'title' => translate([
@@ -1421,7 +1424,8 @@ class Admin_AJAX extends JSON_Action {
 		$objectType = $_REQUEST['objectType'] ?? '';
 		$searchTerm = $_REQUEST['communitySearchTerm'] ?? '';
 
-		$searchResults = $this->searchCommunitySharedContent($objectType, $searchTerm);
+		$communityContent = new CommunityContentHandler();
+		$searchResults = $communityContent->searchCommunitySharedContent($objectType, $searchTerm);
 		if ($searchResults === null || empty($searchResults->success)) {
 			return [
 				'success' => false,
@@ -1440,28 +1444,6 @@ class Admin_AJAX extends JSON_Action {
 			'communityResults' => $interface->fetch('Admin/communitySearchResults.tpl'),
 		];
 
-	}
-
-	/** @noinspection PhpUnused */
-	private function searchCommunitySharedContent(string $objectType, string $searchTerm = '') : ?object {
-		require_once ROOT_DIR . '/sys/SystemVariables.php';
-		$systemVariables = SystemVariables::getSystemVariables();
-		if (!$systemVariables || empty($systemVariables->communityContentUrl)) {
-			return null;
-		}
-
-		require_once ROOT_DIR . '/sys/CurlWrapper.php';
-		$curl = new CurlWrapper();
-		$url = $systemVariables->communityContentUrl . '/API/CommunityAPI?' . http_build_query([
-			'method' => 'searchSharedContent',
-			'objectType' => $objectType,
-			'communitySearchTerm' => $searchTerm,
-		]);
-		$searchResults = json_decode($curl->curlGetPage($url));
-		if (isset($searchResults->result) && is_object($searchResults->result)) {
-			$searchResults = $searchResults->result;
-		}
-		return is_object($searchResults) ? $searchResults : null;
 	}
 
 	/** @noinspection PhpUnused */
