@@ -20,6 +20,14 @@ function getUpdates26_12_00(): array {
 		//kirstien
 
 		//kodi
+		'disallow_reading_history_return_date_edits' => [
+			'title' => 'Disallow reading history return date edits',
+			'description' => 'Add setting to library table for disallowing editing of return dates in reading history.',
+			'continueOnError' => false,
+			'sql' => [
+				"ALTER TABLE library ADD COLUMN disallowReturnDateEdits TINYINT(1) NOT NULL DEFAULT 0"
+			]
+		], //disallow_reading_history_return_date_edits
 
 		//yanjun
 
