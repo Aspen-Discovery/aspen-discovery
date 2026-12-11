@@ -1426,7 +1426,7 @@ class Admin_AJAX extends JSON_Action {
 			return [
 				'success' => false,
 				'message' => translate([
-					'text' => 'Comminity Sharing is not available',
+					'text' => 'Community Sharing is not available',
 					'isAdminFacing' => true,
 				]),
 			];
