@@ -90,7 +90,7 @@ class BookCoverInfo extends DataObject {
 	public function setImageSource(string $imageSource): void {
 		if ($this->imageSource !== $imageSource) {
 			$this->clearOriginalUrls();
-			$this->setLastUrlValidation(null);
+			$this->setLastUrlValidation(0);
 		}
 		$this->__set('imageSource', $imageSource);
 	}
@@ -132,10 +132,10 @@ class BookCoverInfo extends DataObject {
 	}
 
 	public function clearOriginalUrls(): void {
-		$this->__set('original_url', null);
-		$this->__set('original_url_small', null);
-		$this->__set('original_url_medium', null);
-		$this->__set('original_url_large', null);
+		$this->__set('original_url', '');
+		$this->__set('original_url_small', '');
+		$this->__set('original_url_medium', '');
+		$this->__set('original_url_large', '');
 	}
 
 	/**
