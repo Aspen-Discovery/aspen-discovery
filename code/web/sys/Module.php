@@ -93,4 +93,9 @@ class Module extends DataObject {
 		self::$_objectStructure[$context] = $structure;
 		return self::$_objectStructure[$context];
 	}
+
+	static function usesOpenArchivesIndex(): bool {
+		global $enabledModules;
+		return array_key_exists('Open Archives', $enabledModules) || array_key_exists('Omeka', $enabledModules);
+	}
 }

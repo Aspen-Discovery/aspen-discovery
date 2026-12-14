@@ -156,7 +156,7 @@ abstract class BaseBrowsable extends DataObject {
 		if (array_key_exists('Genealogy', $enabledModules)) {
 			$spotlightSources['Genealogy'] = 'Genealogy Search';
 		}
-		if (array_key_exists('Open Archives', $enabledModules)) {
+		if (Module::usesOpenArchivesIndex()) {
 			$spotlightSources['OpenArchives'] = 'Open Archives Search';
 		}
 		if (array_key_exists('CloudSource', $enabledModules)) {

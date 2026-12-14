@@ -9,7 +9,6 @@ require_once ROOT_DIR . '/sys/Administration/PermissionGroupPermission.php';
 class Admin_Permissions extends Admin_Admin {
 	function launch(): void {
 		global $interface;
-		global $enabledModules;
 
 		$roles = [];
 		$role = new Role();
@@ -71,7 +70,7 @@ class Admin_Permissions extends Admin_Admin {
 		$permission->find();
 		$selectedSections = [];
 		while ($permission->fetch()) {
-			if (!empty($permission->requiredModule) && !array_key_exists($permission->requiredModule, $enabledModules)) {
+			if (!$permission->isForEnabledModule()) {
 				continue;
 			}
 			//Determine if we should skip this permission because it's in a permission group or because it's deprecated (but not deleted)

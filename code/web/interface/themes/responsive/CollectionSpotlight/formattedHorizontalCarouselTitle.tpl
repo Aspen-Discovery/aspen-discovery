@@ -2,7 +2,7 @@
 	<div id="scrollerTitle{$listName}{$key}" class="carouselScrollerTitle">
 		<a href="{$titleURL}" tabindex="1">
 			<div class="carouselScrollerTitleImage">
-				<img src="{$imageUrl}" class="scrollerTitleCover" alt="{translate text="%1% Cover" 1=$title isPublicFacing=true inAttribute=true}" aria-hidden="true"/>
+				<img src="{$imageUrl}" class="scrollerTitleCover" alt="{translate text="%1% Cover" 1=$title|escape isPublicFacing=true inAttribute=true}" aria-hidden="true"/>
 			</div>
 			{if !empty($collectionSpotlight)}
 				<div class="carouselScrollerTitleLabel">

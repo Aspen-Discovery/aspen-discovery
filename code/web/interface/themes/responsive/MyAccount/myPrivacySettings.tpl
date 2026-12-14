@@ -84,7 +84,7 @@
 								{if array_key_exists('Hoopla', $enabledModules)}
 									<li>{translate text="Hoopla" isPublicFacing=true}</li>
 								{/if}
-								{if array_key_exists('Open Archives', $enabledModules)}
+								{if array_key_exists('Open Archives', $enabledModules) || array_key_exists('Omeka', $enabledModules)}
 									<li>{translate text="Open Archives" isPublicFacing=true}</li>
 								{/if}
 								{if array_key_exists('OverDrive', $enabledModules)}

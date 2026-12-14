@@ -141,6 +141,10 @@ class BookCoverProcessor {
 				if ($this->getPalaceProjectCover($this->id, true)) {
 					return true;
 				}
+			} elseif ($this->type == 'omeka') {
+				if ($this->getOmekaCover($this->id)) {
+					return true;
+				}
 			} elseif ($this->type == 'Colorado State Government Documents') {
 				if ($this->getColoradoGovDocCover()) {
 					return true;
@@ -403,6 +407,19 @@ class BookCoverProcessor {
 			}
 		}
 		return false;
+	}
+
+	private function getOmekaCover(string $id) : bool {
+		require_once ROOT_DIR . '/RecordDrivers/OmekaRecordDriver.php';
+		$driver = new OmekaRecordDriver($id);
+		if (!$driver->isValid()) {
+			return false;
+		}
+		$coverUrl = $driver->getOmekaBookcoverUrl();
+		if ($coverUrl != null) {
+			return $this->processImageURL('omeka', $coverUrl);
+		}
+		return $this->getDefaultCover($driver);
 	}
 
 	private function getCloudLibraryCover($id, $createDefaultIfNotFound = false) : bool {

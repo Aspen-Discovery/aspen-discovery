@@ -83,9 +83,13 @@ class OpenArchives_Dashboard extends Admin_Dashboard {
 		}
 		while ($userUsage->fetch()) {
 			/** @noinspection PhpUndefinedFieldInspection */
-			$usageStats[$userUsage->openArchivesCollectionId] = $userUsage->numUsers;
-			/** @noinspection PhpUndefinedFieldInspection */
 			$usageStats[-1] += $userUsage->numUsers;
+			$isListedCollection = array_key_exists($userUsage->openArchivesCollectionId, $collectionsToGetStatsFor);
+			if (!$isListedCollection) {
+				continue;
+			}
+			/** @noinspection PhpUndefinedFieldInspection */
+			$usageStats[$userUsage->openArchivesCollectionId] = $userUsage->numUsers;
 		}
 		return $usageStats;
 	}
@@ -137,13 +141,6 @@ class OpenArchives_Dashboard extends Admin_Dashboard {
 		}
 		while ($usage->fetch()) {
 			/** @noinspection PhpUndefinedFieldInspection */
-			$usageStats[$usage->sourceCollection] = [
-				'numRecordViewed' => $usage->numRecordViewed,
-				'numViews' => $usage->numViews,
-				'numRecordsUsed' => $usage->numRecordsUsed,
-				'numClicks' => $usage->numClicks,
-			];
-			/** @noinspection PhpUndefinedFieldInspection */
 			$usageStats[-1]['numRecordViewed'] += $usage->numRecordViewed;
 			/** @noinspection PhpUndefinedFieldInspection */
 			$usageStats[-1]['numViews'] += $usage->numViews;
@@ -151,6 +148,17 @@ class OpenArchives_Dashboard extends Admin_Dashboard {
 			$usageStats[-1]['numRecordsUsed'] += $usage->numRecordsUsed;
 			/** @noinspection PhpUndefinedFieldInspection */
 			$usageStats[-1]['numClicks'] += $usage->numClicks;
+			$isListedCollection = array_key_exists($usage->sourceCollection, $collectionsToGetStatsFor);
+			if (!$isListedCollection) {
+				continue;
+			}
+			/** @noinspection PhpUndefinedFieldInspection */
+			$usageStats[$usage->sourceCollection] = [
+				'numRecordViewed' => $usage->numRecordViewed,
+				'numViews' => $usage->numViews,
+				'numRecordsUsed' => $usage->numRecordsUsed,
+				'numClicks' => $usage->numClicks,
+			];
 		}
 		return $usageStats;
 	}

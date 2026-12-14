@@ -62,4 +62,20 @@ class Permission extends DataObject {
 		self::$_objectStructure[$context] = $structure;
 		return self::$_objectStructure[$context];
 	}
+
+	public function isForEnabledModule(): bool {
+		if (empty($this->requiredModule)) {
+			return true;
+		}
+		global $enabledModules;
+		if (array_key_exists($this->requiredModule, $enabledModules)) {
+			return true;
+		}
+		$archiveFacetPermissions = [
+			'Administer All Open Archives Facet Settings',
+			'Administer Library Open Archives Facet Settings',
+		];
+		$isArchiveFacetPermission = in_array($this->name, $archiveFacetPermissions);
+		return $isArchiveFacetPermission && Module::usesOpenArchivesIndex();
+	}
 }

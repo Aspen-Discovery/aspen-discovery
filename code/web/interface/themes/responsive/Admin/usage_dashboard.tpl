@@ -356,7 +356,7 @@
 				</div>
 			{/if}
 
-			{if array_key_exists('Open Archives', $enabledModules)}
+			{if array_key_exists('Open Archives', $enabledModules) || array_key_exists('Omeka', $enabledModules)}
 				<div class="dashboardCategory col-sm-6">
 					<div class="row">
 						<div class="col-sm-10 col-sm-offset-1">
