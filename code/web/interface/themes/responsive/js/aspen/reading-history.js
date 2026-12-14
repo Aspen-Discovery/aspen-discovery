@@ -117,13 +117,19 @@ AspenDiscovery.Account.ReadingHistory = (function(){
 		},
 
 		deleteGroupedEntry(patronId, groupedWorkPermanentId, title, author, displayId) {
+			const toOnclickArg = (value) => JSON.stringify(String(value ?? ''))
+				.replace(/&/g, '&amp;')
+				.replace(/'/g, '&#39;')
+				.replace(/"/g, '&quot;')
+				.replace(/</g, '&lt;')
+				.replace(/>/g, '&gt;');
 			AspenDiscovery.confirm(
 				__('Delete Reading History Entry'),
 				__('All checkout records for this title will be irreversibly deleted from your reading history. Proceed?'),
 				__('Delete'),
 				__('Cancel'),
 				false,
-				`AspenDiscovery.Account.ReadingHistory.doDeleteGroupedEntry(&quot;${patronId}&quot;, &quot;${groupedWorkPermanentId}&quot;, &quot;${title}&quot;, &quot;${author}&quot;, &quot;${displayId}&quot;)`,
+				`AspenDiscovery.Account.ReadingHistory.doDeleteGroupedEntry(${toOnclickArg(patronId)}, ${toOnclickArg(groupedWorkPermanentId)}, ${toOnclickArg(title)}, ${toOnclickArg(author)}, ${toOnclickArg(displayId)})`,
 				'btn-danger'
 			);
 
