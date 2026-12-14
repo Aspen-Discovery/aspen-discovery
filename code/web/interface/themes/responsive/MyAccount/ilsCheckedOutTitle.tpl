@@ -184,7 +184,8 @@
 						</div>
 					{/if}
 
-					{if empty($record->returnClaim) && ($showRenewed && $record->renewCount || $defaultSortOption == 'renewed' || $alwaysDisplayRenewalCount)}{* Show times renewed when sorting by that value (even if 0)*}
+					{* Show times renewed when sorting by that value (even if 0). Skip if the ILS does not report times renewed (e.g. Evergreen only provides renewals remaining) *}
+					{if empty($record->returnClaim) && isset($record->renewCount) && ($showRenewed && $record->renewCount || $defaultSortOption == 'renewed' || $alwaysDisplayRenewalCount)}
 						<div class="row">
 							<div class="result-label col-sm-12 col-md-5">{translate text='Renewed' isPublicFacing=true}</div>
 							<div class="col-sm-12 col-md-7 result-value">
