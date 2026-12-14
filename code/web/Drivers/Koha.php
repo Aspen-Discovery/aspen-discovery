@@ -5,6 +5,7 @@
 require_once ROOT_DIR . '/Drivers/KohaApiUserAgent.php';
 require_once ROOT_DIR . '/sys/CurlWrapper.php';
 require_once ROOT_DIR . '/Drivers/AbstractIlsDriver.php';
+require_once ROOT_DIR . '/sys/Utils/DateUtils.php';
 
 class Koha extends AbstractIlsDriver {
 	private mysqli|null $dbConnection = null;
@@ -22,6 +23,10 @@ class Koha extends AbstractIlsDriver {
 	private $renewalsCurlWrapper;
 
 	private string $csrfPattern = '%<input type="hidden" name="csrf_token" value="(.*?)" />%s';
+
+	// How far ahead a booking may be made. Koha's availability endpoint reports on at most
+	// 366 days at a time, so raising this past a year means requesting several windows.
+	private const BOOKING_AVAILABILITY_HORIZON_DAYS = 365;
 
 	private const PATRON_POST_FIELDS = [
 		'address' => 'borrower_address',
@@ -3105,7 +3110,7 @@ class Koha extends AbstractIlsDriver {
 	}
 
 	public function getPreRenewalFeeMessage(string $itemId): string|null {
-		$item = $this->getItemForRenewal($itemId);
+		$item = $this->getItemFromApi($itemId, 'koha.getItemForRenewal');
 		if (!$item) {
 			return null;
 		}
@@ -3168,8 +3173,8 @@ class Koha extends AbstractIlsDriver {
 		return null;
 	}
 
-	private function getItemForRenewal(string $itemId): array|null {
-		$response = $this->kohaApiUserAgent->get('/api/v1/items/' . (int)$itemId, 'koha.getItemForRenewal');
+	private function getItemFromApi(string $itemId, string $caller): array|null {
+		$response = $this->kohaApiUserAgent->get('/api/v1/items/' . (int)$itemId, $caller);
 		if ($response && $response['code'] == 200) {
 			return $response['content'];
 		}
@@ -3187,17 +3192,36 @@ class Koha extends AbstractIlsDriver {
 		return $currencyFormatter->formatCurrency($rawFee, $currencyCode);
 	}
 
-	private function getRawCirculationRule(string $ruleName, array $context): string|null {
+	private function getRawCirculationRule(string $ruleName, array $context): string|int|null {
+		return $this->getRawCirculationRules([$ruleName], $context)[$ruleName] ?? null;
+	}
+
+	/**
+	 * Fetch several effective circulation rules in a single API call.
+	 * Koha's circulation_rules endpoint accepts a comma-separated rules list
+	 * and returns them together in content[0], keyed by rule name.
+	 *
+	 * @param string[] $ruleNames
+	 * @return array<string, string|int|null>
+	 */
+	private function getRawCirculationRules(array $ruleNames, array $context): array {
 		['itemTypeId' => $itemTypeId, 'locationId' => $locationId, 'patronCategoryId' => $patronCategoryId] = $context;
 
-		$endpoint = "/api/v1/circulation_rules?effective=true&item_type_id=$itemTypeId&library_id=$locationId&patron_category_id=$patronCategoryId&rules=$ruleName";
-		$response = $this->kohaApiUserAgent->get($endpoint, "koha.getCirculationRule.$ruleName");
+		$rules = implode(',', $ruleNames);
+		$queryString = http_build_query([
+			'effective' => 'true',
+			'item_type_id' => $itemTypeId,
+			'library_id' => $locationId,
+			'patron_category_id' => $patronCategoryId,
+			'rules' => $rules,
+		]);
+		$response = $this->kohaApiUserAgent->get("/api/v1/circulation_rules?$queryString", 'koha.getCirculationRules');
 
 		if ($response && $response['code'] == 200) {
-			return $response['content'][0][$ruleName] ?? null;
+			return $response['content'][0] ?? [];
 		}
 
-		return null;
+		return [];
 	}
 
 	/**
@@ -9657,6 +9681,560 @@ class Koha extends AbstractIlsDriver {
 
 	public function supportsHyperholdsGrouping(): bool {
 		return $this->isDisplayAddHoldGroupsEnabledInKoha();
+	}
+
+	public function hasBookingsSupport(): bool {
+		global $library;
+		if (empty($library) || empty($library->enableBookingDisplay)) {
+			return false;
+		}
+		// EnableBooking arrives in Koha 25.11, so an absent preference also rules out every earlier version.
+		return !empty($this->getKohaSystemPreference('EnableBooking'));
+	}
+
+	private function getOwningLibrariesForItems(array $itemIds): array {
+		$itemIds = array_unique(array_filter(array_map('intval', $itemIds)));
+		if (empty($itemIds)) {
+			return [];
+		}
+		require_once ROOT_DIR . '/sys/LibraryLocation/Location.php';
+		$this->initDatabaseConnection();
+		$result = mysqli_query($this->dbConnection,
+			'SELECT itemnumber, homebranch FROM items WHERE itemnumber IN (' . implode(',', $itemIds) . ')'
+		);
+		if ($result === false) {
+			global $logger;
+			$logger->log("Error querying the Koha database: " . mysqli_error($this->dbConnection), Logger::LOG_ERROR);
+			return [];
+		}
+
+		$libraries = [];
+		while ($row = mysqli_fetch_assoc($result)) {
+			$libraries[(int)$row['itemnumber']] = empty($row['homebranch'])
+				? null
+				: Location::getLibraryForCode(strtolower($row['homebranch']));
+		}
+		$result->close();
+		return $libraries;
+	}
+
+	/**
+	 * Mirrors Koha's place_booking.js: dates are whole local days, sent as start 00:00:00
+	 * and end 23:59:59. Koha compares periods inclusively and sets end_date to the
+	 * checkout's due date on issue, so the end day is fully booked.
+	 * The maximum period counts days after the start, as issuelength does for loans:
+	 * a 1-day maximum allows a booking from the 12th to the 13th.
+	 */
+	public function placeBooking(User $patron,string $itemId, string $recordId, string $startDate, string $endDate, string $pickupBranch): array {
+		$title = translate(['text' => 'Unable to place booking', 'isPublicFacing' => true]);
+		$denied = $this->denyIfActionDisabled($patron, (int)$itemId, 'enableBookingPlacement', 'Booking placement is not enabled for the library that owns this item.');
+		if ($denied) {
+			return $denied + ['title' => $title];
+		}
+
+		$startDateUtc = DateUtils::formatStartOfDayUtc($startDate);
+		$endDateUtc = DateUtils::formatEndOfDayUtc($endDate);
+		if ($startDateUtc === false || $endDateUtc === false) {
+			return ['success' => false, 'title' => $title, 'message' => translate(['text' => 'Invalid booking dates.', 'isPublicFacing' => true])];
+		}
+
+		$validationError = $this->validateBookingRequest((int)$itemId, $patron, $startDate, $endDate, $pickupBranch);
+		if ($validationError !== null) {
+			return ['success' => false, 'title' => $title, 'message' => $validationError];
+		}
+
+		$params = [
+			'patron_id'         => (int)$patron->unique_ils_id,
+			'item_id'           => (int)$itemId,
+			'biblio_id'         => (int)$recordId,
+			'start_date'        => $startDateUtc,
+			'end_date'          => $endDateUtc,
+			'pickup_library_id' => $pickupBranch,
+		];
+
+		$response = $this->kohaApiUserAgent->post('/api/v1/bookings', $params, 'koha.placeBooking', [], $this->getBookingApiHeaders($patron));
+
+		if (!$response || $response['code'] !== 201) {
+			$message = translate([
+				'text' => 'Error (%1%) placing booking.',
+				1 => $response['code'] ?? 0,
+				'isPublicFacing' => true,
+			]);
+			if (!empty($response['content']['error'])) {
+				$message .= ' ' . strip_tags($response['content']['error']);
+			}
+			return [
+				'success' => false,
+				'title'   => $title,
+				'message' => $message,
+			];
+		}
+
+		require_once ROOT_DIR . '/services/BookingService.php';
+		BookingService::storeBooking($patron, $itemId, $recordId, $startDate, $endDate, $pickupBranch, $response['content']);
+
+		return [
+			'success'    => true,
+			'booking_id' => $response['content']['booking_id'],
+			'title'      => translate(['text' => 'Booking placed', 'isPublicFacing' => true]),
+			'message'    => translate(['text' => 'Your booking was placed successfully.', 'isPublicFacing' => true]),
+		];
+	}
+
+
+	public function cancelBooking(User $patron, int $bookingId): array {
+		require_once ROOT_DIR . '/services/BookingService.php';
+		$denied = $this->denyBookingAction(
+			$patron,
+			BookingService::getStoredBooking($patron, $bookingId),
+			'enableBookingCancellations',
+			'Booking cancellation is not enabled for the library that owns this item.'
+		);
+		if ($denied) {
+			return $denied;
+		}
+
+		$response = $this->kohaApiUserAgent->delete("/api/v1/bookings/$bookingId", 'koha.cancelBooking', [], $this->getBookingApiHeaders($patron));
+
+		if ($response && $response['code'] === 204) {
+			BookingService::deleteStoredBooking($patron, $bookingId);
+			return [
+				'success' => true,
+				'message' => translate(['text' => 'Your booking has been cancelled.', 'isPublicFacing' => true]),
+			];
+		}
+
+		return [
+			'success' => false,
+			'message' => translate(['text' => 'Unable to cancel your booking.', 'isPublicFacing' => true]),
+		];
+	}
+
+	public function updateBooking(User $patron, int $bookingId, string $startDate, string $endDate, string $pickupBranch): array {
+		require_once ROOT_DIR . '/services/BookingService.php';
+		$stored = BookingService::getStoredBooking($patron, $bookingId);
+		$denied = $this->denyBookingAction($patron, $stored, 'enableBookingUpdates', 'Booking updates are not enabled for the library that owns this item.');
+		if ($denied) {
+			return $denied;
+		}
+		$itemId = (int)$stored->itemId;
+
+		$startDateUtc = DateUtils::formatStartOfDayUtc($startDate);
+		$endDateUtc = DateUtils::formatEndOfDayUtc($endDate);
+		if ($startDateUtc === false || $endDateUtc === false) {
+			return ['success' => false, 'message' => translate(['text' => 'Invalid booking dates.', 'isPublicFacing' => true])];
+		}
+
+		$validationError = $this->validateBookingRequest($itemId, $patron, $startDate, $endDate, $pickupBranch);
+		if ($validationError !== null) {
+			return ['success' => false, 'message' => $validationError];
+		}
+
+		$params = [
+			'start_date'        => $startDateUtc,
+			'end_date'          => $endDateUtc,
+			'pickup_library_id' => $pickupBranch,
+		];
+		$response = $this->kohaApiUserAgent->patch("/api/v1/bookings/$bookingId", $params, 'koha.updateBooking', [], $this->getBookingApiHeaders($patron));
+
+		if ($response && $response['code'] === 200) {
+			BookingService::updateStoredBooking($patron, $bookingId, $startDate, $endDate, $pickupBranch);
+			return [
+				'success' => true,
+				'message' => translate(['text' => 'Your booking has been updated.', 'isPublicFacing' => true]),
+			];
+		}
+
+		return [
+			'success' => false,
+			'message' => translate(['text' => 'Unable to update your booking.', 'isPublicFacing' => true]),
+		];
+	}
+
+	private function fetchKohaRow(string $sql): ?array {
+		$this->initDatabaseConnection();
+		$result = mysqli_query($this->dbConnection, $sql);
+		if ($result === false) {
+			global $logger;
+			$logger->log("Error querying the Koha database: " . mysqli_error($this->dbConnection), Logger::LOG_ERROR);
+			return null;
+		}
+		$row = mysqli_fetch_assoc($result);
+		$result->close();
+		return $row;
+	}
+
+	/**
+	 * Koha cannot vet this for us: the API user agent authenticates as staff, so it
+	 * acts on any booking id it is given. Aspen therefore gates every action on its
+	 * own cache, which deliberately means a patron can only change a booking that has
+	 * appeared in their Aspen account.
+	 */
+	private function denyBookingAction(User $patron, ?Booking $booking, string $flag, string $message): ?array {
+		if ($booking === null) {
+			return ['success' => false, 'message' => translate(['text' => 'Booking not found.', 'isPublicFacing' => true])];
+		}
+
+		return $this->denyIfActionDisabled($patron, (int)$booking->itemId, $flag, $message);
+	}
+
+	private function denyIfActionDisabled(User $patron, ?int $itemId, string $flag, string $message): ?array {
+		$owningLibrary = empty($itemId) ? null : ($this->getOwningLibrariesForItems([$itemId])[$itemId] ?? null);
+		if (empty($owningLibrary) || empty($owningLibrary->$flag)) {
+			return ['success' => false, 'message' => translate(['text' => $message, 'isPublicFacing' => true])];
+		}
+		$patronLibrary = $patron->getHomeLibrary();
+		if ($patronLibrary === null) {
+			return ['success' => false, 'message' => translate(['text' => 'Your account is not associated with a library. Please contact the library.', 'isPublicFacing' => true])];
+		}
+		if ((int)$owningLibrary->libraryId !== (int)$patronLibrary->libraryId) {
+			return ['success' => false, 'message' => translate(['text' => 'Sorry, bookings for items from other libraries cannot be placed or edited through this site. Please contact the library.', 'isPublicFacing' => true])];
+		}
+		return null;
+	}
+
+	private function getBookingApiHeaders(User $patron): array {
+		return ['Accept-Encoding: gzip, deflate', 'x-koha-library: ' . $patron->getHomeLocationCode()];
+	}
+
+	private function validateBookingRequest(int $itemId, User $patron, string $startDate, string $endDate, string $pickupBranch): ?string {
+		$item = $this->getItemFromApi((string)$itemId, 'koha.validateBookingRequest');
+		if (empty($item['effective_bookable'])) {
+			return translate(['text' => 'This item cannot be booked.', 'isPublicFacing' => true]);
+		}
+
+		$maxEndDate = $this->calculateMaxBookingEndDate(self::buildItemCirculationContext($item, $patron, $pickupBranch), $patron, $startDate);
+		if ($endDate > $maxEndDate) {
+			return translate([
+				'text' => 'The booking period is too long. For that start date the latest end date is %1%.',
+				1 => $maxEndDate,
+				'isPublicFacing' => true,
+			]);
+		}
+		return null;
+	}
+
+	/**
+	 * Latest permissible booking end date for a given start, as Y-m-d:
+	 * the rule-based period ceiling, clipped by the hardduedate and expiry caps.
+	 */
+	private function calculateMaxBookingEndDate(array $context, User $patron, string $startDate): string {
+		$end = new DateTime(substr($startDate, 0, 10));
+
+		$rules = $this->getRawCirculationRules(
+			['issuelength', 'renewalsallowed', 'renewalperiod', 'lengthunit', 'hardduedate', 'hardduedatecompare'],
+			$context
+		);
+		$end->modify('+' . self::getMaxBookingPeriod($rules) . ' days');
+		$end = self::applyHardDueDateCap($end, $rules);
+		$end = $this->applyReturnBeforeExpiryCap($end, $patron);
+
+		return $end->format('Y-m-d');
+	}
+
+	/**
+	 * Circulation-rule context (item type, branch, patron category) for a given
+	 * item and patron. Returns null when the item can't be found.
+	 * 
+	 * We apply rule sets based on the selected pickup branch. This is consistent
+	 * with Koha's own behaviour, and with its booking availability API
+	 * endpoint introduced by bug 43108.
+	 */
+	private function getItemCirculationContext(int $itemId, User $patron, string $pickupBranch): ?array {
+		$item = $this->getItemFromApi((string)$itemId, 'koha.getItemCirculationContext');
+		if ($item === null) {
+			return null;
+		}
+
+		return self::buildItemCirculationContext($item, $patron, $pickupBranch);
+	}
+
+	private static function buildItemCirculationContext(array $item, User $patron, string $pickupBranch): array {
+		return [
+			'itemTypeId'       => $item['effective_item_type_id'] ?? null,
+			'locationId'       => $pickupBranch,
+			'patronCategoryId' => $patron->patronType,
+			'biblioId'         => $item['biblio_id'] ?? null,
+		];
+	}
+
+	/**
+	 * Mirrors Koha's place_booking.js:
+	 *   issuelength + (renewalsallowed * renewalperiod)
+	 * renewalperiod falls back to issuelength when unset, matching CalcDateDue.
+	 */
+	public static function getMaxBookingPeriod(array $rules): int {
+		$issueLength     = (int)($rules['issuelength']     ?? 0);
+		$renewalsAllowed = (int)($rules['renewalsallowed'] ?? 0);
+		$renewalPeriod   = ($rules['renewalperiod'] ?? null) === null ? $issueLength : (int)$rules['renewalperiod'];
+
+		$period = $issueLength + ($renewalsAllowed * $renewalPeriod);
+		if (($rules['lengthunit'] ?? 'days') !== 'hours') {
+			return $period;
+		}
+
+		return (int)ceil($period / 24);
+	}
+
+	/**
+	 * Cap a date at the hardduedate rule, matching Koha's CalcDateDue:
+	 * override when hardduedatecompare is 0 (exactly) or -1 (ceiling).
+	 * A compare of 1 is a floor (extends only) and never shortens.
+	 */
+	public static function applyHardDueDateCap(DateTime $date, array $rules): DateTime {
+		if (empty($rules['hardduedate'])) {
+			return $date;
+		}
+		$hard = new DateTime(substr($rules['hardduedate'], 0, 10));
+		$compareMode = (int)($rules['hardduedatecompare'] ?? 0);
+		$comparison = $hard <=> $date;
+		if ($compareMode === 0 || $compareMode === $comparison) {
+			return $hard;
+		}
+		return $date;
+	}
+
+	private function applyReturnBeforeExpiryCap(DateTime $date, User $patron): DateTime {
+		if (!$this->getKohaSystemPreference('ReturnBeforeExpiry')) {
+			return $date;
+		}
+		$this->initDatabaseConnection();
+		$expiryRow = $this->fetchKohaRow("SELECT dateexpiry FROM borrowers WHERE borrowernumber = '" . mysqli_escape_string($this->dbConnection, $patron->unique_ils_id) . "' LIMIT 1");
+		if (empty($expiryRow['dateexpiry'])) {
+			return $date;
+		}
+
+		$expiry = new DateTime($expiryRow['dateexpiry']);
+		return $expiry < $date ? $expiry : $date;
+	}
+
+	/**
+	 * Everything the booking date picker needs for an item: the unavailable
+	 * ranges, and the limits on a selection. Both derive from the same
+	 * circulation rules, so they share one context lookup and one rules call.
+	 *
+	 * Lead/trail come from the pickup branch being chosen here and are applied to
+	 * every existing booking, rather than each one using its own pickup branch's
+	 * rules. Koha does the same in place_booking.js and in bug 43108's endpoint.
+	 *
+	 * Returns ['availabilityUnknown' => true] when availability can't be established,
+	 * so the caller blocks booking rather than showing every date as free.
+	 *
+	 * @return array{bookedDates: array[], constraints: array{maxPeriod: int, maxDate: ?string}}|array{availabilityUnknown: true}
+	 */
+	public function getBookingAvailability(int $itemId, User $patron, string $pickupBranch, ?int $excludeBookingId = null): array {
+		$context = $this->getItemCirculationContext($itemId, $patron, $pickupBranch);
+		if ($context === null) {
+			return ['availabilityUnknown' => true];
+		}
+
+		$rules = $this->getRawCirculationRules([
+			'bookings_lead_period',
+			'bookings_trail_period',
+			'issuelength',
+			'renewalsallowed',
+			'renewalperiod',
+			'lengthunit',
+			'hardduedate',
+			'hardduedatecompare',
+		], $context);
+
+		$response = $this->requestBookingAvailability($context['biblioId'], $itemId, $patron, $pickupBranch, $excludeBookingId);
+
+		if ($response && in_array($response['code'], [401, 403])) {
+			return ['availabilityUnknown' => true];
+		}
+
+		$constraints = $this->buildBookingWindowConstraints($rules, $patron);
+		$constraints['maxDate'] = $this->capToAvailabilityHorizon($constraints['maxDate']);
+
+		if ($response && $response['code'] == 200) {
+			$bookedDates = self::collapseBlockedDates($response['content']['availability'] ?? [], $itemId);
+		} else {
+			$bookings = $this->getBookingsForItem($itemId, $patron);
+			if ($bookings === null) {
+				return ['availabilityUnknown' => true];
+			}
+			$bookedDates = self::buildBookedRanges(
+				$this->excludeBooking($bookings, $excludeBookingId),
+				(int)($rules['bookings_lead_period'] ?? 0),
+				(int)($rules['bookings_trail_period'] ?? 0)
+			);
+		}
+
+		return [
+			'bookedDates' => $bookedDates,
+			'constraints' => $constraints,
+		];
+	}
+
+	/**
+	 * Bookings cannot be made past the horizon, whether or not the availability endpoint
+	 * was the source: beyond it nothing is known to be booked, so every date would look free.
+	 */
+	private function capToAvailabilityHorizon(?string $maxDate): string {
+		$horizon = date('Y-m-d', strtotime('+' . self::BOOKING_AVAILABILITY_HORIZON_DAYS . ' days'));
+		return ($maxDate === null || $maxDate > $horizon) ? $horizon : $maxDate;
+	}
+
+	/**
+	 * Koha's own booking availability, from the endpoint added by bug 43108. It is the
+	 * server-side source of truth, so it supersedes the ranges this driver derives itself:
+	 * as well as bookings and their lead/trail windows it blocks days taken by a checkout,
+	 * which nothing here can see.
+	 *
+	 */
+	private function requestBookingAvailability(?int $biblioId, int $itemId, User $patron, string $pickupBranch, ?int $excludeBookingId): array|bool {
+		if (empty($biblioId)) {
+			return false;
+		}
+
+		$params = [
+			'from_date'         => date('Y-m-d'),
+			'to_date'           => date('Y-m-d', strtotime('+' . self::BOOKING_AVAILABILITY_HORIZON_DAYS . ' days')),
+			'item_id'           => $itemId,
+			'patron_id'         => (int)$patron->unique_ils_id,
+			'pickup_library_id' => $pickupBranch,
+		];
+		if ($excludeBookingId !== null) {
+			$params['excluded_booking_id'] = $excludeBookingId;
+		}
+
+		return $this->kohaApiUserAgent->get(
+			'/api/v1/biblios/' . $biblioId . '/booking_availability?' . http_build_query($params),
+			'koha.getBookingAvailability',
+			[],
+			$this->getBookingApiHeaders($patron)
+		);
+	}
+
+	/**
+	 * Turn the endpoint's sparse date => item => reasons map into the contiguous ranges the
+	 * picker disables. Only blockers count, warnings are ignored.
+	 */
+	public static function collapseBlockedDates(array $availability, int $itemId): array {
+		require_once ROOT_DIR . '/sys/Utils/DateUtils.php';
+		$blockedDates = [];
+		foreach ($availability as $date => $items) {
+			if (!empty($items[$itemId]['blockers'])) {
+				$blockedDates[] = $date;
+			}
+		}
+
+		return DateUtils::collapseToRanges($blockedDates);
+	}
+
+	private function excludeBooking(array $bookings, ?int $bookingId): array {
+		if ($bookingId === null) {
+			return $bookings;
+		}
+
+		$remaining = [];
+		foreach ($bookings as $booking) {
+			if ((int)$booking['booking_id'] === $bookingId) {
+				continue;
+			}
+			$remaining[] = $booking;
+		}
+
+		return $remaining;
+	}
+
+	// One lead/trail pair for every booking, not each booking's own pickup branch
+	// rules. Matches Koha's place_booking.js and bug 43108's endpoint.
+	public static function buildBookedRanges(array $bookings, int $lead, int $trail): array {
+		$ranges = [];
+		foreach ($bookings as $booking) {
+			$start = new DateTime(substr($booking['start_date'], 0, 10));
+			$end   = new DateTime(substr($booking['end_date'], 0, 10));
+			if ($lead > 0) {
+				$start->modify("-{$lead} days");
+			}
+			if ($trail > 0) {
+				$end->modify("+{$trail} days");
+			}
+			$ranges[] = ['start' => $start->format('Y-m-d'), 'end' => $end->format('Y-m-d')];
+		}
+		return $ranges;
+	}
+
+	private function getPagedCurrentBookings(User $patron, array $filters, string $requestName): ?array {
+		$extraHeaders = ['Accept-Encoding: gzip, deflate', 'x-koha-library: ' . $patron->getHomeLocationCode()];
+		$perPage = 100;
+		$page = 1;
+		$bookings = [];
+
+		$filters['end_date'] = ['>=' => DateUtils::formatStartOfDayUtc(date('Y-m-d'))];
+		$query = urlencode(json_encode($filters));
+
+		$maxPages = 50;
+		while ($page <= $maxPages) {
+			$endpoint = '/api/v1/bookings?q=' . $query . '&_page=' . $page . '&_per_page=' . $perPage;
+			$response = $this->kohaApiUserAgent->get($endpoint, $requestName . '.page' . $page, [], $extraHeaders);
+			if (!$response || $response['code'] !== 200) {
+				return null;
+			}
+
+			$pageBookings = $response['content'] ?? [];
+			$bookings = array_merge($bookings, $pageBookings);
+			if (count($pageBookings) < $perPage) {
+				return $bookings;
+			}
+			$page++;
+		}
+
+		global $logger;
+		$logger->log("Capped paging $requestName at $maxPages pages", Logger::LOG_WARNING);
+		return $bookings;
+	}
+
+	private function getBookingsForItem(int $itemId, User $patron): ?array {
+		return $this->getPagedCurrentBookings($patron, ['item_id' => $itemId], 'koha.getBookingsForItem');
+	}
+
+	public function getBookingsForUser(User $patron): array {
+		require_once ROOT_DIR . '/services/BookingService.php';
+		$liveBookings = $this->getPagedCurrentBookings($patron, ['patron_id' => (int)$patron->unique_ils_id], 'koha.getBookingsForUser');
+
+		// handle Koha connection failures. Bookings stored in Aspen will display, but actions (cancel/update) will be unavailable, and a message warning the user the booking details are outdated will display.
+		if ($liveBookings === null) {
+			$bookings = BookingService::mapStoredBookings($patron);
+			foreach ($bookings as &$booking) {
+				$booking['canUpdate'] = false;
+				$booking['canCancel'] = false;
+			}
+			unset($booking);
+			return $bookings;
+		}
+
+		$bookings = BookingService::syncAndMapBookings($patron, $liveBookings);
+		$owningLibraries = $this->getOwningLibrariesForItems(array_column($bookings, 'itemId'));
+		foreach ($bookings as &$booking) {
+			$owningLibrary = $owningLibraries[(int)$booking['itemId']] ?? null;
+			$booking['canUpdate'] = !empty($owningLibrary) && !empty($owningLibrary->enableBookingUpdates);
+			$booking['canCancel'] = !empty($owningLibrary) && !empty($owningLibrary->enableBookingCancellations);
+		}
+		unset($booking);
+		return $bookings;
+	}
+
+	/**
+	 * Selection limits for the booking date picker: the maximum span in days,
+	 * and the absolute latest selectable date from the hardduedate/expiry caps.
+	 * Both caps are independent of the chosen start, so the client can combine
+	 * them per selection as min(start + maxPeriod, maxDate) without a round trip.
+	 *
+	 * @return array{maxPeriod: int, maxDate: ?string}
+	 */
+	private function buildBookingWindowConstraints(array $rules, User $patron): array {
+		// Run the caps against a far-future sentinel to expose the absolute ceiling.
+		$sentinel = new DateTime('9999-12-31');
+		$capped = $this->applyReturnBeforeExpiryCap(self::applyHardDueDateCap($sentinel, $rules), $patron);
+
+		return [
+			'maxPeriod' => self::getMaxBookingPeriod($rules),
+			'maxDate'   => $capped == $sentinel ? null : $capped->format('Y-m-d'),
+		];
 	}
 
 	private function isDisplayAddHoldGroupsEnabledInKoha(): bool {

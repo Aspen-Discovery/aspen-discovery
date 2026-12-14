@@ -31,6 +31,63 @@ class DateUtils {
 		return $newdate;
 	}
 
+	static function formatStartOfDayUtc(string $date): string|false {
+		return self::formatLocalTimeAsUtc($date, '00:00:00');
+	}
+
+	static function formatEndOfDayUtc(string $date): string|false {
+		return self::formatLocalTimeAsUtc($date, '23:59:59');
+	}
+
+	private static function formatLocalTimeAsUtc(string $date, string $time): string|false {
+		$dt = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', "$date $time");
+		$errors = DateTimeImmutable::getLastErrors();
+		if (!$dt || ($errors && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+			return false;
+		}
+		return $dt->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+	}
+
+	/**
+	 * Group ascending Y-m-d dates into contiguous ranges: [['start' => , 'end' => ], ...].
+	 * Unsorted input yields the same dates as more, smaller ranges, never a range
+	 * spanning a date that was absent.
+	 */
+	public static function collapseToRanges(array $dates): array {
+		$ranges = [];
+		foreach ($dates as $date) {
+			$lastIndex = count($ranges) - 1;
+			if ($lastIndex >= 0 && self::isNextDay($ranges[$lastIndex]['end'], $date)) {
+				$ranges[$lastIndex]['end'] = $date;
+				continue;
+			}
+			$ranges[] = ['start' => $date, 'end' => $date];
+		}
+		return $ranges;
+	}
+
+	private static function isNextDay(string $date, string $candidate): bool {
+		return (new DateTime($date))->modify('+1 day')->format('Y-m-d') === $candidate;
+	}
+
+	public static function isSameInstant(string $first, string $second): bool {
+		try {
+			$firstInstant = new DateTimeImmutable($first, new DateTimeZone('UTC'));
+			$secondInstant = new DateTimeImmutable($second, new DateTimeZone('UTC'));
+		} catch (Exception) {
+			return false;
+		}
+		return $firstInstant->getTimestamp() === $secondInstant->getTimestamp();
+	}
+
+	public static function formatLocalDate(string $value): string|false {
+		try {
+			return (new DateTimeImmutable($value))->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('Y-m-d');
+		} catch (Exception) {
+			return false;
+		}
+	}
+
 	static function formatHumanDate(string $date): string {
 		$dt = DateTimeImmutable::createFromFormat('Y-m-d', $date);
 		if (!$dt) {
