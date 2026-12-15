@@ -665,8 +665,8 @@ abstract class Solr {
 	 * @return    array                             Array for use as _applySearchSpecs() values param
 	 */
 	private function _buildMungeValues($lookfor, $custom = null, $basic = true) {
-		$grouped_word_id_pattern_1 = '/^"?(\d+|.[boi]\d+x?|[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})(-\w{3})?"?$/i';
-		$grouped_word_id_pattern_2 = '/^"?(\d+|.?[boi]\d+x?|[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}|MWT\d+|CARL\d+)"?$/i';
+		$grouped_word_id_pattern_1 = '/^"?(\d+|.[boi]\d+x?|[a-f0-9]{8}\\\\?-[a-f0-9]{4}\\\\?-[a-f0-9]{4}\\\\?-[a-f0-9]{4}\\\\?-[a-f0-9]{12})(\\\\?-\w{3})?"?$/i';
+		$grouped_word_id_pattern_2 = '/^"?(\d+|.?[boi]\d+x?|[a-f0-9]{8}\\\\?-[a-f0-9]{4}\\\\?-[a-f0-9]{4}\\\\?-[a-f0-9]{4}\\\\?-[a-f0-9]{12}|MWT\d+|CARL\d+)"?$/i';
 		if ($basic) {
 			// Don't strip characters out/escape them if it's a grouped work ID
 			if (!preg_match($grouped_word_id_pattern_1, $lookfor) && !preg_match($grouped_word_id_pattern_2, $lookfor)) {
