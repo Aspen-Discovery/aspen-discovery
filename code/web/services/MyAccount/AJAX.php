@@ -4323,7 +4323,7 @@ class MyAccount_AJAX extends JSON_Action {
 			'hoopla' => 'Hoopla',
 			'axis360' => 'Boundless',
 			'palace_project' => 'Palace Project',
-			default => 'Unknown'
+			default => $fv
 		};
 
 		$label = match($field) {
@@ -6179,7 +6179,7 @@ class MyAccount_AJAX extends JSON_Action {
 		if ($transactionType == 'donation') {
 			$payment->transactionType = 'donation';
 		}
-		if (!empty($patronId)) {
+		if (!empty($patronId) && $patronId!= 'Guest') {
 			$payment->userId = $patronId;
 		}
 

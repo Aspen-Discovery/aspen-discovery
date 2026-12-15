@@ -546,7 +546,7 @@ class UInterface extends Smarty {
 				$this->assign('tertiaryBackgroundColor', $primaryTheme->tertiaryBackgroundColor);
 				$this->assign('tertiaryForegroundColor', $primaryTheme->tertiaryForegroundColor);
 				$this->assign('linkColor', $primaryTheme->linkColor);
-				$this->assign('bodyFont', $primaryTheme->bodyFont);
+				$this->assign('bodyFont', $primaryTheme->getResolvedFontFamily('body'));
 				//Expose the resolved size (in px) rather than the raw enum value so templates can use it directly
 				$this->assign('fontSize', Theme::$fontSizes[$primaryTheme->fontSize ?? ''] ?? Theme::$fontSizes['small']);
 				$this->assign('isDarkColorScheme', $primaryTheme->isDarkColorScheme);
@@ -678,6 +678,7 @@ class UInterface extends Smarty {
 		$this->assign('showLoginButton', $library->showLoginButton && ($offlineMode == false || $this->getVariable('enableEContentWhileOffline')));
 		$this->assign('showMinimalSelfRegButton', $library->enableSelfRegistration == 1 && $library->useMinimalSelfRegistrationModal);
 		$this->assign('showAdvancedSearchbox', $library->showAdvancedSearchbox);
+		$this->assign('simplifiedSearchBox', $library->simplifiedSearchBox);
 		$this->assign('enableInnReachIntegration', $library->enableInnReachIntegration);
 		$this->assign('enableShareItIntegration', $library->ILLSystem == 3);
 		$groupedWorkDisplaySettings = $library->getGroupedWorkDisplaySettings();
@@ -821,6 +822,7 @@ class UInterface extends Smarty {
 		$pwaEnabled = array_key_exists('Aspen Progressive Web Application(PWA)', $enabledModules);
 		$pwaEnabled = $pwaEnabled && $library->AspenPWASettingId != -1;
 		$this->assign('AspenPWAEnabled', $pwaEnabled);
+		$this->assign('AspenPWANotificationsEnabled', $pwaEnabled && !empty($library->firebaseSettingId) && $library->firebaseSettingId != -1);
 
 		$this->assign('showLibraryHoursAndLocationsLink', $library->getLayoutSettings()->showLibraryHoursAndLocationsLink);
 		//Check to see if we should just call it library location
@@ -1220,7 +1222,7 @@ class UInterface extends Smarty {
 			$this->assign('tertiaryBackgroundColor', $primaryTheme->tertiaryBackgroundColor);
 			$this->assign('tertiaryForegroundColor', $primaryTheme->tertiaryForegroundColor);
 			$this->assign('linkColor', $primaryTheme->linkColor);
-			$this->assign('bodyFont', $primaryTheme->bodyFont);
+			$this->assign('bodyFont', $primaryTheme->getResolvedFontFamily('body'));
 			$this->assign('isDarkColorScheme', $primaryTheme->isDarkColorScheme);
 		}
 	}
