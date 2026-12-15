@@ -88,6 +88,10 @@ class BookCoverInfo extends DataObject {
 	}
 
 	public function setImageSource(string $imageSource): void {
+		if ($this->imageSource !== $imageSource) {
+			$this->clearOriginalUrls();
+			$this->setLastUrlValidation(0);
+		}
 		$this->__set('imageSource', $imageSource);
 	}
 
@@ -99,30 +103,39 @@ class BookCoverInfo extends DataObject {
 	public function getOriginalUrl(string $size): ?string
 	{
 		$sizeProperty = $this->getOriginalUrlPropertyForSize($size);
-		if ($sizeProperty !== null && !empty($this->$sizeProperty)) {
-			return $this->$sizeProperty;
+		$storedUrl = ($sizeProperty !== null && !empty($this->$sizeProperty)) ? $this->$sizeProperty : $this->original_url;
+		if (empty($storedUrl) || substr($storedUrl, 0, 32) !== $this->getValidationHash()) {
+			return null;
 		}
-		return $this->original_url;
+		$url = substr($storedUrl, 32);
+		return $url == '' ? null : $url;
 	}
 
 	/**
 	 * Set the original URL of the cover image
-	 * @param ?string $url
+	 * @param string $url
+	 * @param string $size
 	 */
-	public function setOriginalUrl(?string $url, string $size): void {
-		$sizeProperty = $this->getOriginalUrlPropertyForSize($size);
-		if ($sizeProperty !== null) {
-			$this->__set($sizeProperty, $url);
-			return;
-		}
-		$this->__set('original_url', $url);
+	public function setOriginalUrl(string $url, string $size): void {
+		$url = $this->getValidationHash() . $url;
+		$this->__set($this->getOriginalUrlPropertyForSize($size) ?? 'original_url', $url);
+	}
+
+	public function getValidationHash(): string {
+		return md5(implode('|', [
+			$this->getImageSource(),
+			$this->getSourceWidth(),
+			$this->getSourceHeight(),
+			$this->getUploadedImage(),
+			$this->getDisallowThirdPartyCover(),
+		]));
 	}
 
 	public function clearOriginalUrls(): void {
-		$this->__set('original_url', null);
-		$this->__set('original_url_small', null);
-		$this->__set('original_url_medium', null);
-		$this->__set('original_url_large', null);
+		$this->__set('original_url', '');
+		$this->__set('original_url_small', '');
+		$this->__set('original_url_medium', '');
+		$this->__set('original_url_large', '');
 	}
 
 	/**
@@ -175,7 +188,7 @@ class BookCoverInfo extends DataObject {
 	}
 
 	public function setSourceWidth(int $sourceWidth): void {
-		$this->sourceWidth = $sourceWidth;
+		$this->__set('sourceWidth', $sourceWidth);
 	}
 
 	public function getSourceHeight() : ?int {
@@ -183,7 +196,7 @@ class BookCoverInfo extends DataObject {
 	}
 
 	public function setSourceHeight(int $sourceHeight): void {
-		$this->sourceHeight = $sourceHeight;
+		$this->__set('sourceHeight', $sourceHeight);
 	}
 
 	public function getUploadedImage() : ?bool {
@@ -191,7 +204,7 @@ class BookCoverInfo extends DataObject {
 	}
 
 	public function setUploadedImage(bool $uploadedImage): void {
-		$this->uploadedImage = $uploadedImage;
+		$this->__set('uploadedImage', $uploadedImage);
 	}
 
 	/** @noinspection PhpUnused */
@@ -200,7 +213,7 @@ class BookCoverInfo extends DataObject {
 	}
 
 	public function setFirstLoaded(int $firstLoaded): void {
-		$this->firstLoaded = $firstLoaded;
+		$this->__set('firstLoaded', $firstLoaded);
 	}
 
 	private function getOriginalUrlPropertyForSize(string $size): ?string {
