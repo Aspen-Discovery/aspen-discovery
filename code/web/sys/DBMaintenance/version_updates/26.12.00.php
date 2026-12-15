@@ -20,6 +20,14 @@ function getUpdates26_12_00(): array {
 		//kirstien
 
 		//kodi
+		'sierra_self_reg_staff_message' => [
+			'title' => 'Self Registration Staff Message',
+			'description' => 'Message to display to staff in Sierra ILS for self-registered patrons.',
+			'continueOnError' => false,
+			'sql' => [
+				"ALTER TABLE self_registration_form_sierra ADD COLUMN selfRegStaffMessage VARCHAR(250) NOT NULL DEFAULT ''"
+			]
+		], //sierra_self_reg_staff_message
 
 		//yanjun
 
