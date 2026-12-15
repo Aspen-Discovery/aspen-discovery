@@ -41,6 +41,10 @@ abstract class DataObject implements JsonSerializable {
 
 	public bool $_includeDeleted = false; // When true, find()/count() will include deleted rows.
 
+	const HISTORY_FULL = 'Full';
+	const HISTORY_CHANGED_ONLY = 'ChangedOnly';
+	const HISTORY_SKIP = 'Skip';
+
 	function objectHistoryEnabled() : bool {
 		return true;
 	}
@@ -1155,6 +1159,25 @@ abstract class DataObject implements JsonSerializable {
 		return $equal;
 	}
 
+	protected function getHistoryTrackingMode(string $propertyName, array $propertyStructure): string {
+		// preference for explicit instructions on tracking history
+		if (!empty($propertyStructure['trackHistory'])) {
+			return $propertyStructure['trackHistory'];
+		}
+		
+		// preserve existing behavior to skip history for password and storedPassword fields if nothing is set
+		if ($propertyStructure['type'] == 'password' || $propertyStructure['type'] == 'storedPassword') {
+			return self::HISTORY_SKIP;
+		}
+
+		// for any fields that are encrypted but not passwords we simply will say that they changed but 
+		// not show the values.
+		if (in_array($propertyName, $this->getEncryptedFieldNames())) {
+			return self::HISTORY_CHANGED_ONLY;
+		}
+		return self::HISTORY_FULL;
+	}
+
 	/**
 	 * @param string $propertyName
 	 * @param $newValue
@@ -1187,8 +1210,9 @@ abstract class DataObject implements JsonSerializable {
 			$this->$propertyName = $newValue;
 			if ($propertyChangedMoreThanSlightly) {
 				$this->handlePropertyChangeEffects($propertyName, $oldValue, $newValue, $propertyStructure, 'changed');
+				$historyMode = $propertyStructure == null ? DataObject::HISTORY_SKIP : $this->getHistoryTrackingMode($propertyName, $propertyStructure);
 				//Add the change to the history unless tracking the history is off (passwords)
-				if ($propertyStructure != null && $propertyStructure['type'] != 'password' && $propertyStructure['type'] != 'storedPassword') {
+				if ($historyMode != DataObject::HISTORY_SKIP) {
 					if ($this->objectHistoryEnabled()) {
 						require_once ROOT_DIR . '/sys/DB/DataObjectHistory.php';
 						$history = new DataObjectHistory();
@@ -1206,6 +1230,10 @@ abstract class DataObject implements JsonSerializable {
 							}
 							if (strlen($newValue) >= 65535) {
 								$newValue = 'Too long to track history';
+							}
+							if ($historyMode == DataObject::HISTORY_CHANGED_ONLY) {
+								$oldValue = empty($oldValue) ? '' : 'Old Value hidden';
+								$newValue = empty($newValue) ? '' : 'New Value hidden';
 							}
 							$history->actionType = 2;
 							$history->objectId = $this->$primaryKey;

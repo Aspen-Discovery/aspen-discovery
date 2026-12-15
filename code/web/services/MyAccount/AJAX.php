@@ -6179,7 +6179,7 @@ class MyAccount_AJAX extends JSON_Action {
 		if ($transactionType == 'donation') {
 			$payment->transactionType = 'donation';
 		}
-		if (!empty($patronId)) {
+		if (!empty($patronId) && $patronId!= 'Guest') {
 			$payment->userId = $patronId;
 		}
 
