@@ -8,7 +8,7 @@ while (($fileToMerge = fgets($mergeListFile)) !== false){
 	if (strpos($fileToMerge, '#') !== 0){
 	    if (file_exists(__DIR__ . '/' . $fileToMerge)){
 		    fwrite($mergedFile, file_get_contents(__DIR__ . '/' . $fileToMerge, true));
-			fwrite($mergedFile, "\r\n");
+			fwrite($mergedFile, PHP_EOL);
 		}else{
 		    echo("$fileToMerge does not exist\r\n");
 		}
