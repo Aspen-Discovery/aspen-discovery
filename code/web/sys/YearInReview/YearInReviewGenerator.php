@@ -52,7 +52,7 @@ function generateYearInReview(User $patron) : void {
 						$yearInReviewData->activeStyle = $yearInReviewSetting->style;
 
 						/** @noinspection PhpIfWithCommonPartsInspection */
-						if (in_array($yearInReviewSetting->style, [0, 2, 3])) {
+						if (in_array($yearInReviewSetting->style, [0, 2, 3, 4])) {
 							//Always show the first slide (intro)
 							$slidesToShow[] = 1;
 						}else {
@@ -72,8 +72,8 @@ function generateYearInReview(User $patron) : void {
 						}else{
 							//Show the version with just the number of checkouts
 							$slidesToShow[] = match ($yearInReviewSetting->style) {
-								0, 2, 3 => 3,
-								1 => 4
+								0, 2, 3, 4 => 3,
+								1 => 4,
 							};
 						}
 
@@ -161,7 +161,7 @@ function generateYearInReview(User $patron) : void {
 							$yearInReviewData->userData['topSeries1'] = $seriesNames[0];
 							$yearInReviewData->userData['topSeries2'] = count($seriesNames) > 1 ?  $seriesNames[1] : '';
 							$slidesToShow[] = match ($yearInReviewSetting->style) {
-								0, 2, 3,4 => 9,
+								0, 2, 3, 4 => 9,
 								1 => 10,
 							};
 						}

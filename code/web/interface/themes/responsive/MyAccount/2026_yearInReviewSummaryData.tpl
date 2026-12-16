@@ -58,7 +58,7 @@
 						<a href='/Search/Results?filter[]=genre_facet%3A"{$yearInReviewSummary->topGenre1}"'>{$yearInReviewSummary->topGenre1}</a>
 					{/if}
 					{if !empty($yearInReviewSummary->topGenre2)}
-						{if !empty($yearInReviewSummary->topGenre3)} and {else}, {/if}
+						{if empty($yearInReviewSummary->topGenre3)} and {else}, {/if}
 						<a href='/Search/Results?filter[]=genre_facet%3A"{$yearInReviewSummary->topGenre2}"'>{$yearInReviewSummary->topGenre2}</a>
 					{/if}
 					{if !empty($yearInReviewSummary->topGenre3)}
@@ -71,9 +71,7 @@
 			<div class="row">
 				<div class="result-label col-xs-3">{translate text="Top Author" isPublicFacing=true}</div>
 				<div class="col-xs-9 result-value">
-					{if !empty($yearInReviewSummary->topAuthor)}
-						<a href='/Search/Results?lookfor="{$yearInReviewSummary->topAuthor}"&searchIndex=Author'>{$yearInReviewSummary->topAuthor}</a>
-					{/if}
+					<a href='/Search/Results?lookfor="{$yearInReviewSummary->topAuthor}"&searchIndex=Author'>{$yearInReviewSummary->topAuthor}</a>
 				</div>
 			</div>
 		{/if}
@@ -84,9 +82,7 @@
 					{if !empty($yearInReviewSummary->topSeries1)}
 						<a href='/Search/Results?lookfor="{$yearInReviewSummary->topSeries1}"&searchIndex=Series'>{$yearInReviewSummary->topSeries1}</a>
 					{/if}
-					{if !empty($yearInReviewSummary->topSeries2)}
-						{if !empty($yearInReviewSummary->topSeries2)} and {/if}
-						<a href='/Search/Results?lookfor="{$yearInReviewSummary->topSeries2}"&searchIndex=Series'>{$yearInReviewSummary->topSeries2}</a>
+					{if !empty($yearInReviewSummary->topSeries2)} and <a href='/Search/Results?lookfor="{$yearInReviewSummary->topSeries2}"&searchIndex=Series'>{$yearInReviewSummary->topSeries2}</a>
 					{/if}
 				</div>
 			</div>
