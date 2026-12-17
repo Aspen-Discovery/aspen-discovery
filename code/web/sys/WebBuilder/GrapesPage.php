@@ -83,6 +83,7 @@ class GrapesPage extends DB_LibraryLinkedObject {
 				'label' => 'Templates',
 				'required' => true,
 				'values' => $templateList,
+				'readOnly' => $context !== 'addNew',
 			],
 			'libraries' => [
 				'property' => 'libraries',
@@ -122,10 +123,12 @@ class GrapesPage extends DB_LibraryLinkedObject {
 				'hideInLists' => true,
 			],
 		];
-		
+
 		if ($context != 'addNew') {
-			unset($structure['templatesSelect']);
 			unset($structure['templateContent']);
+		}
+		if (!in_array($context, ['addNew', 'edit', 'save'])) {
+			unset($structure['templatesSelect']);
 		}
 
 		self::$_objectStructure[$context] = $structure;
