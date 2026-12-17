@@ -37,6 +37,12 @@ foreach($languages as $languageId) {
 			$allTermsToTranslate = [];
 
 			$batchNumber = 0;
+			$languageStats = [
+				'batches' => 0,
+				'failed' => 0,
+				'imported' => 0,
+				'firstError' => null,
+			];
 			while ($translationTerm->fetch()) {
 				$translation = new Translation();
 				$translation->termId = $translationTerm->getId();
@@ -59,12 +65,7 @@ foreach($languages as $languageId) {
 				$translation = null;
 				if (count($allTermsToTranslate) > 0 && count($allTermsToTranslate) % 100 == 0) {
 					$batchNumber++;
-					$termIds = array_keys($allTermsToTranslate);
-					$firstId = $termIds[0];
-					$lastId = $termIds[count($termIds) -1];
-					echo ("Loading batch $batchNumber from $firstId to $lastId.\n");
-					ob_flush();
-					translateTerms($allTermsToTranslate, $language, $numUpdated);
+					translateTerms($allTermsToTranslate, $language, $batchNumber, $languageStats);
 					$allTermsToTranslate = [];
 				}
 			}
@@ -72,15 +73,21 @@ foreach($languages as $languageId) {
 			$translationTerm = null;
 
 			if (count($allTermsToTranslate) > 0) {
-				echo ("Loading final batch.\n");
-				ob_flush();
-
-				translateTerms($allTermsToTranslate, $language, $numUpdated);
+				$batchNumber++;
+				translateTerms($allTermsToTranslate, $language, $batchNumber, $languageStats);
 				$allTermsToTranslate = [];
 			}
 
-			echo ("Found " . count($allTermsToTranslate). " terms to translate\n");
+			$summary = "$language->displayNameEnglish ($language->code): imported {$languageStats['imported']} translations from {$languageStats['batches']} batches";
+			if ($languageStats['failed'] > 0) {
+				$summary .= ", {$languageStats['failed']} batches failed, first error: {$languageStats['firstError']}";
+				$cronLogEntry->numErrors += $languageStats['failed'];
+			}
+			$numUpdated += $languageStats['imported'];
+			echo ("$summary\n");
 			ob_flush();
+			$cronLogEntry->notes .= '<br/>' . htmlspecialchars($summary);
+			$cronLogEntry->update();
 		}
 	}
 	$language = null;
@@ -100,15 +107,34 @@ die();
 
 
 /**
+ * Fetches one batch of terms from the community server and stores the translations it returns.
+ *
  * @param array $allTermsToTranslate
  * @param Language $language
- * @param int $numUpdated
+ * @param int $batchNumber
+ * @param array $languageStats Counters for the current language, updated in place
  */
-function translateTerms(array $allTermsToTranslate, Language $language, int $numUpdated) {
+function translateTerms(array $allTermsToTranslate, Language $language, int $batchNumber, array &$languageStats): void {
+	$termIds = array_keys($allTermsToTranslate);
+	$batchLabel = "$language->code batch $batchNumber (term ids " . $termIds[0] . '-' . end($termIds) . ')';
+	echo ("Loading $batchLabel.\n");
+	ob_flush();
+
+	$languageStats['batches']++;
 	$response = getCommunityTranslations($allTermsToTranslate, $language);
+	if ($response['error'] !== null) {
+		global $logger;
+		$logger->log("updateCommunityTranslations: $batchLabel failed: {$response['error']}", Logger::LOG_ERROR);
+		$languageStats['failed']++;
+		$languageStats['firstError'] ??= "$batchLabel: {$response['error']}";
+		echo ("\tFailed: {$response['error']}\n");
+		ob_flush();
+		return;
+	}
+
 	$numUpdatedThisBatch = 0;
 	//Everything that has been translated is returned.  If there is not a translation in the
-	//community, that term is nto returned.
+	//community, that term is not returned.
 	if (!empty($response['translations'])) {
 		$translatedBatch = $response['translations'];
 		foreach ($translatedBatch as $termId => $updatedTranslation) {
@@ -138,7 +164,7 @@ function translateTerms(array $allTermsToTranslate, Language $language, int $num
 			$translation = null;
 		}
 	}
-	$numUpdated+= $numUpdatedThisBatch;
+	$languageStats['imported'] += $numUpdatedThisBatch;
 	echo ("\tUpdated $numUpdatedThisBatch translations\n");
 	ob_flush();
 }
@@ -146,14 +172,14 @@ function translateTerms(array $allTermsToTranslate, Language $language, int $num
 /**
  * @param array $terms
  * @param Language $activeLanguage
- * @return array
+ * @return array translations keyed by term id, and error (null if the request succeeded)
  */
 function getCommunityTranslations(array $terms, Language $activeLanguage): array {
 	require_once ROOT_DIR . '/sys/SystemVariables.php';
 	$systemVariables = SystemVariables::getSystemVariables();
 	$translatedInCommunity = false;
-	$defaultTranslation = null;
 	$translatedTerms = [];
+	$error = null;
 	if ($systemVariables && !empty($systemVariables->communityContentUrl)) {
 		require_once ROOT_DIR . '/sys/CurlWrapper.php';
 		$communityContentCurlWrapper = new CurlWrapper();
@@ -163,16 +189,35 @@ function getCommunityTranslations(array $terms, Language $activeLanguage): array
 		];
 		$url = $systemVariables->communityContentUrl . '/API/CommunityAPI?method=getDefaultTranslations';
 		$response = $communityContentCurlWrapper->curlPostPage($url, $body);
-		if ($response) {
+		$httpCode = $communityContentCurlWrapper->getResponseCode();
+		if ($response === false) {
+			$curlConnection = $communityContentCurlWrapper->curl_connection;
+			$error = 'curl error ' . curl_errno($curlConnection) . ': ' . curl_error($curlConnection) . " (HTTP $httpCode)";
+		} else {
 			$jsonResponse = json_decode($response);
-			if (!empty($jsonResponse->translations) && $jsonResponse->success) {
+			// Current community servers wrap API responses in "result", older ones return it directly.
+			$result = $jsonResponse->result ?? $jsonResponse;
+			if ($httpCode != 200 || !is_object($result) || !empty($result->error)) {
+				$error = "HTTP $httpCode, unexpected response: " . responseExcerpt($response);
+			} elseif (!empty($result->message)) {
+				$error = "community server: $result->message";
+			} elseif (!empty($result->translations) && $result->success) {
 				$translatedInCommunity = true;
-				$translatedTerms = $jsonResponse->translations;
+				$translatedTerms = $result->translations;
 			}
 		}
 	}
 	return [
 		'isTranslatedInCommunity' => $translatedInCommunity,
 		'translations' => $translatedTerms,
+		'error' => $error,
 	];
+}
+
+function responseExcerpt(string $response): string {
+	$response = trim($response);
+	if ($response === '') {
+		return '(empty body)';
+	}
+	return mb_strimwidth($response, 0, 200, '...');
 }
