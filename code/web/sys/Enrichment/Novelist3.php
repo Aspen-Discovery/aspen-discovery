@@ -1,6 +1,7 @@
 <?php
 require_once(ROOT_DIR . '/Drivers/marmot_inc/ISBNConverter.php');
 require_once ROOT_DIR . '/sys/Enrichment/NovelistData.php';
+require_once ROOT_DIR . '/sys/Enrichment/NovelistIsbnMatcher.php';
 require_once ROOT_DIR . '/sys/CurlWrapper.php';
 
 class Novelist3 {
@@ -216,7 +217,15 @@ class Novelist3 {
 		if (($allowReload && $doUpdate) || isset($_REQUEST['reload'])) {
 			$novelistData->groupedRecordHasISBN = count($isbns) > 0;
 
-			if ($doUpdate && $novelistData->primaryISBN != null && strlen($novelistData->primaryISBN) > 0) {
+			if (!empty($novelistData->primaryISBN) && count($isbns) > 0 && !NovelistIsbnMatcher::sharesIsbn([$novelistData->primaryISBN], $isbns)) {
+				//Data moved over when records are regrouped can belong to a different work. Clear it so it is
+				//loaded again from this work's own ISBNs, including the series, which is only read when empty.
+				$novelistData->primaryISBN = '';
+				$novelistData->seriesTitle = '';
+				$novelistData->seriesNote = '';
+				$novelistData->volume = '';
+				$novelistData->jsonResponse = '';
+			} elseif ($doUpdate && !empty($novelistData->primaryISBN)) {
 				//Just check the primary ISBN since we know that was good.
 				$isbns = [$novelistData->primaryISBN];
 			}
@@ -495,6 +504,11 @@ class Novelist3 {
 			$titleList[$index] = null;
 
 			//Do various lookups to figure out what to link to
+			$isbns = $this->getIsbnsForNovelistTitle($item);
+
+			//A work found by series and volume that does not share an ISBN with this title. Cached rows can be left
+			//on the wrong work when records are regrouped, so it is only used if nothing better is found.
+			$seriesFallbackWork = null;
 
 			//check novelist cache by series
 			if ($titleList[$index] == null && !empty($seriesName) && !empty($item->volume)) {
@@ -502,44 +516,32 @@ class Novelist3 {
 				require_once ROOT_DIR . '/sys/Enrichment/NovelistData.php';
 				$novelistData = new NovelistData();
 				$novelistData->seriesTitle = $seriesName;
-				if (isset($item->volume)) {
-					$novelistData->volume = $this->normalizeSeriesVolume($item->volume);
-				}
-				if ($novelistData->find(true)) {
-					$groupedWorkDriver = new GroupedWorkDriver($novelistData->groupedRecordPermanentId);
-					if ($groupedWorkDriver->isValid()) {
-						$titlesOwned++;
-						$titleInfo = $this->setupTitleInfoForWork($groupedWorkDriver);
-						$tempArray = [$titleInfo];
-						$titleList = $this->addTitleToTitleList($currentId, $titleList, $seriesName, $titleInfo, $tempArray, 0, $item, $index);
-					}
+				$novelistData->volume = $this->normalizeSeriesVolume($item->volume);
+				$novelistData->orderBy('lastUpdate DESC');
+				$groupedWorkDriver = $this->getWorkForCachedNovelistRows($novelistData->fetchAll('groupedRecordPermanentId'), $isbns, $seriesFallbackWork);
+				if ($groupedWorkDriver != null) {
+					$titlesOwned++;
+					$titleInfo = $this->setupTitleInfoForWork($groupedWorkDriver);
+					$tempArray = [$titleInfo];
+					$titleList = $this->addTitleToTitleList($currentId, $titleList, $seriesName, $titleInfo, $tempArray, 0, $item, $index);
 				}
 			}
 
 			//Load based on ISBN
-			$isbns = $this->getIsbnsForNovelistTitle($item);
 			if ($titleList[$index] == null && count($isbns) > 0) {
 				$allIsbns = implode(' OR ', $isbns);
 
 				//First check novelist cache by ISBN
 				$novelistCache = new NovelistData();
-				$allIsbnsQuoted = '';
-				foreach ($isbns as $isbn) {
-					if (strlen($allIsbnsQuoted) > 0) {
-						$allIsbnsQuoted .= ', ';
-					}
-					$allIsbnsQuoted .= $novelistCache->escape($isbn);
-				}
-				$novelistCache->whereAdd();
-				$novelistCache->whereAdd("primaryISBN IN ($allIsbnsQuoted)");
-				if ($novelistCache->find(true)) {
-					$groupedWorkDriver = new GroupedWorkDriver($novelistCache->groupedRecordPermanentId);
-					if ($groupedWorkDriver->isValid()) {
-						$titlesOwned++;
-						$titleInfo = $this->setupTitleInfoForWork($groupedWorkDriver);
-						$tempArray = [$titleInfo];
-						$titleList = $this->addTitleToTitleList($currentId, $titleList, $seriesName, $titleInfo, $tempArray, 0, $item, $index);
-					}
+				$novelistCache->whereAddIn('primaryISBN', array_values($isbns), true);
+				$novelistCache->orderBy('lastUpdate DESC');
+				$unusedFallbackWork = null;
+				$groupedWorkDriver = $this->getWorkForCachedNovelistRows($novelistCache->fetchAll('groupedRecordPermanentId'), $isbns, $unusedFallbackWork);
+				if ($groupedWorkDriver != null) {
+					$titlesOwned++;
+					$titleInfo = $this->setupTitleInfoForWork($groupedWorkDriver);
+					$tempArray = [$titleInfo];
+					$titleList = $this->addTitleToTitleList($currentId, $titleList, $seriesName, $titleInfo, $tempArray, 0, $item, $index);
 				}
 
 				//Finally check solr by isbn
@@ -573,6 +575,14 @@ class Novelist3 {
 						}
 					}
 				}
+			}
+
+			//Nothing shares an ISBN with this title, so fall back to the work found by series and volume
+			if ($titleList[$index] == null && $seriesFallbackWork != null) {
+				$titlesOwned++;
+				$titleInfo = $this->setupTitleInfoForWork($seriesFallbackWork);
+				$tempArray = [$titleInfo];
+				$titleList = $this->addTitleToTitleList($currentId, $titleList, $seriesName, $titleInfo, $tempArray, 0, $item, $index);
 			}
 
 			//If we got this far, we don't own the title
@@ -633,6 +643,36 @@ class Novelist3 {
 			'sampleReviewsUrl' => $goodReads->links[0]->url,
 		];
 		$enrichment->goodReads = $goodReadsInfo;
+	}
+
+	/**
+	 * Find the owned work to link to from cached NoveList rows.
+	 *
+	 * @param string[] $groupedWorkIds Grouped work ids from cached novelist_data rows, in order of preference.
+	 * @param string[] $novelistIsbns The ISBNs NoveList returned for the title.
+	 * @param GroupedWorkDriver|null $fallbackWork Set to the first valid work if none of them shares an ISBN with the title.
+	 * @return GroupedWorkDriver|null The first valid work that shares an ISBN with the title.
+	 */
+	private function getWorkForCachedNovelistRows(array $groupedWorkIds, array $novelistIsbns, ?GroupedWorkDriver &$fallbackWork): ?GroupedWorkDriver {
+		//Load works only until one matches
+		$validWorks = [];
+		$candidateIsbns = (function () use ($groupedWorkIds, &$validWorks) {
+			foreach ($groupedWorkIds as $groupedWorkId) {
+				$groupedWorkDriver = new GroupedWorkDriver($groupedWorkId);
+				if ($groupedWorkDriver->isValid()) {
+					$validWorks[$groupedWorkId] = $groupedWorkDriver;
+					yield $groupedWorkId => $groupedWorkDriver->getISBNs();
+				}
+			}
+		})();
+		$matchingWorkId = NovelistIsbnMatcher::chooseMatchingWork($candidateIsbns, $novelistIsbns);
+		if ($matchingWorkId !== null) {
+			return $validWorks[$matchingWorkId];
+		}
+		if ($fallbackWork == null && !empty($validWorks)) {
+			$fallbackWork = reset($validWorks);
+		}
+		return null;
 	}
 
 	/**
