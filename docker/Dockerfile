@@ -41,9 +41,11 @@ ENV LANG=en_US.UTF-8
 ENV LC_ALL=en_US.UTF-8
 
 # Install php deps (trixie ships PHP 8.4 as the default version natively, no third-party repo needed)
+# php-cli, not the php metapackage: it installs mod_php, which forces Apache onto the prefork MPM,
+# while web requests run in php-fpm and Apache keeps its default event MPM
 RUN apt -y update \
 	&& apt install -y \
-	  php \
+	  php-cli \
 	  php-fpm \
 	  php-mcrypt \
 	  php-gd \
@@ -62,9 +64,17 @@ RUN apt -y update \
 	&& rm -rf /var/lib/apt/lists/*
 
 
+# Raise PHP's default upload limits for php-fpm, which runs Aspen's web requests in the backend service
+COPY docker/files/php/99-aspen-uploads.ini /tmp/99-aspen-uploads.ini
+RUN for confDir in /etc/php/*/fpm/conf.d; do cp /tmp/99-aspen-uploads.ini "$confDir/"; done \
+	&& rm /tmp/99-aspen-uploads.ini
+
 # Enable required Apache modules
 RUN a2enmod proxy_fcgi setenvif rewrite
 RUN a2dissite 000-default
+COPY docker/files/apache2/mpm_event.conf /etc/apache2/mods-available/mpm_event.conf
+COPY docker/files/apache2/mpm_event.envvars /tmp/mpm_event.envvars
+RUN cat /tmp/mpm_event.envvars >> /etc/apache2/envvars && rm /tmp/mpm_event.envvars
 
 # Adding entrypoint and init scripts
 COPY docker/files/scripts/entrypoint.sh  /entrypoint.sh
@@ -74,6 +84,15 @@ COPY docker/files/scripts/apache.sh      /apache.sh
 
 # Add aspen-discovery
 COPY . /usr/local/aspen-discovery
+
+# Install Composer dependencies
+RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer \
+	&& cd /usr/local/aspen-discovery \
+	&& composer install --no-interaction --prefer-dist --no-dev \
+	&& rm /usr/local/bin/composer
+
+# start.sh writes Aspen's pool (docker/files/php_fpm/php-fpm.conf), the only one php-fpm runs
+RUN rm -f /etc/php/*/fpm/pool.d/www.conf
 
 # Delete sites
 RUN cd /usr/local/aspen-discovery/sites \

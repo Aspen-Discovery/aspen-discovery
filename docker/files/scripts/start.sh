@@ -114,5 +114,20 @@ done
 log_info "Running pending database updates..."
 php updateDatabase.php "$SITE_NAME"
 
+# Write the php-fpm pool from its template. Each child runs one PHP request, so PHP_FPM_MAX_CHILDREN
+# is how many run at once; size it by the memory a busy child uses.
+export PHP_FPM_PORT="${PHP_FPM_PORT:-9000}"
+export TZ="${TZ:-US/Central}"
+export PHP_FPM_MAX_CHILDREN="${PHP_FPM_MAX_CHILDREN:-6}"
+if ! [[ "$PHP_FPM_MAX_CHILDREN" =~ ^[1-9][0-9]*$ ]]; then
+	log_error "PHP_FPM_MAX_CHILDREN must be a positive number, got: $PHP_FPM_MAX_CHILDREN"
+	exit 1
+fi
+export PHP_FPM_MIN_SPARE_SERVERS=$(( (PHP_FPM_MAX_CHILDREN + 3) / 4 ))
+export PHP_FPM_MAX_SPARE_SERVERS=$(( (PHP_FPM_MAX_CHILDREN * 3 + 3) / 4 ))
+envsubst '${PHP_FPM_PORT} ${TZ} ${PHP_FPM_MAX_CHILDREN} ${PHP_FPM_MIN_SPARE_SERVERS} ${PHP_FPM_MAX_SPARE_SERVERS}' \
+	< /usr/local/aspen-discovery/docker/files/php_fpm/php-fpm.conf > /etc/php/8.4/fpm/pool.d/php-fpm.conf
+log_info "PHP-FPM max children: $PHP_FPM_MAX_CHILDREN"
+
 log_info "Starting PHP-FPM in foreground mode..."
 php-fpm8.4 --test && exec php-fpm8.4 -F
