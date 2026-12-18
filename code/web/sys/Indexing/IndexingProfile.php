@@ -1555,7 +1555,7 @@ class IndexingProfile extends DataObject {
 							1 => 'Do not suppress by date',
 							2 => 'Order Records with a Cataloged Date Set',
 							3 => 'Order Records with a Received Date Set',
-							4 => 'Order Records with both a Cataloged and Received Date Set'
+							4 => 'Order Records with either a Cataloged or Received Date Set'
 						],
 						'description' => 'Which order records should be suppressed based on dates in the record',
 						'forcesReindex' => true,
