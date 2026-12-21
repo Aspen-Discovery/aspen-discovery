@@ -172,13 +172,13 @@ class SirsiDynixROA extends AbstractIlsDriver {
 
 				$forceDisplayNameUpdate = false;
 				$firstName = $firstName ?? '';
-				if ($user->firstname != $firstName) {
+				if ($user->firstname !== $firstName) {
 					$user->firstname = $firstName;
 					$forceDisplayNameUpdate = true;
 				}
 				$lastName = $lastName ?? '';
-				if ($user->lastname != $lastName) {
-					$user->lastname = $lastName ?? '';
+				if ($user->lastname !== $lastName) {
+					$user->lastname = $lastName;
 					$forceDisplayNameUpdate = true;
 				}
 
@@ -456,13 +456,13 @@ class SirsiDynixROA extends AbstractIlsDriver {
 
 				$forceDisplayNameUpdate = false;
 				$firstName = $lookupMyAccountInfoResponse->fields->firstName ?? '';
-				if ($user->firstname != $firstName) {
+				if ($user->firstname !== $firstName) {
 					$user->firstname = $firstName;
 					$forceDisplayNameUpdate = true;
 				}
 				$lastName = $lookupMyAccountInfoResponse->fields->lastName ?? '';
-				if ($user->lastname != $lastName) {
-					$user->lastname = $lastName ?? '';
+				if ($user->lastname !== $lastName) {
+					$user->lastname = $lastName;
 					$forceDisplayNameUpdate = true;
 				}
 				if (!empty($lookupMyAccountInfoResponse->fields->preferredName)) {
