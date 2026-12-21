@@ -1240,7 +1240,7 @@ class UInterface extends Smarty {
 			return $source;
 		}
 		// Skip templates that do not produce HTML (emails, API output, JS/JSON/XML)
-		if (preg_match('#/(Emails|API)/|\.(txt|xml|json|js)\.tpl$#', $path)) {
+		if (preg_match('#/(Emails|API)/|\.(txt|css|xml|json|js)\.tpl$#', $path)) {
 			return $source;
 		}
 		$path = str_replace('--', '-', $path);
