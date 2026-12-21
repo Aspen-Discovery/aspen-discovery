@@ -88,6 +88,12 @@ class UInterface extends Smarty {
 			}
 		}
 
+		if (IPAddress::showDebuggingInformation() && isset($_REQUEST['showTemplatePaths'])) {
+			// Separate compiled files so non-debug visitors never get the markers
+			$this->compile_id = 'templatePaths';
+			$this->registerFilter('pre', [$this, 'addTemplatePathComments']);
+		}
+
 
 		$this->plugins_dir = [
 			'plugins',
@@ -1225,6 +1231,20 @@ class UInterface extends Smarty {
 			$this->assign('bodyFont', $primaryTheme->getResolvedFontFamily('body'));
 			$this->assign('isDarkColorScheme', $primaryTheme->isDarkColorScheme);
 		}
+	}
+
+	public function addTemplatePathComments(string $source, Smarty_Internal_Template $template): string {
+		$path = $template->source->filepath;
+		// string:/eval: resources have no file
+		if (empty($path) || !$template->source->handler instanceof Smarty_Internal_Resource_File) {
+			return $source;
+		}
+		// Skip templates that do not produce HTML (emails, API output, JS/JSON/XML)
+		if (preg_match('#/(Emails|API)/|\.(txt|css|xml|json|js)\.tpl$#', $path)) {
+			return $source;
+		}
+		$path = str_replace('--', '-', $path);
+		return "<!-- BEGIN $path -->" . $source . "<!-- END $path -->";
 	}
 }
 
