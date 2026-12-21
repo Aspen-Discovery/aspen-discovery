@@ -26,11 +26,10 @@ class GreenhouseAPI extends AbstractAPI {
 		$this->handleAPIRequestAuto($method, 'greenhouse_api');
 	}
 
-	public function authenticateTokens(): array {
-		if (isset($_POST['key1']) && isset($_POST['key2'])) {
-
-			$key1 = $_POST['key1'];
-			$key2 = $_POST['key2'];
+	public function authenticateTokens(?string $key1 = null, ?string $key2 = null): array {
+		$key1 = $key1 ?? ($_POST['key1'] ?? null);
+		$key2 = $key2 ?? ($_POST['key2'] ?? null);
+		if ($key1 !== null && $key2 !== null) {
 
 			$keychain = [];
 
