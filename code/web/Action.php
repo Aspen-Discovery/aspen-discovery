@@ -177,17 +177,17 @@ abstract class Action
 			}
 		}
 
-		$postData = http_build_query(
-			array(
-				'key1' => $key1,
-				'key2' => $key2
-			)
-		);
 		require_once ROOT_DIR . '/sys/SystemVariables.php';
 		$systemVariables = SystemVariables::getSystemVariables();
-		require_once ROOT_DIR . '/sys/CurlWrapper.php';
-		$curlWrapper = new CurlWrapper();
 		if ($systemVariables && !empty($systemVariables->greenhouseUrl)) {
+			$postData = http_build_query(
+				array(
+					'key1' => $key1,
+					'key2' => $key2
+				)
+			);
+			require_once ROOT_DIR . '/sys/CurlWrapper.php';
+			$curlWrapper = new CurlWrapper();
 			$result = $curlWrapper->curlPostPage($systemVariables->greenhouseUrl . '/API/GreenhouseAPI?method=authenticateTokens', $postData);
 			if (!empty($result)) {
 				$data = json_decode($result, true);
@@ -203,19 +203,11 @@ abstract class Action
 			}
 
 		} else {
-			global $configArray;
-			$result = $curlWrapper->curlPostPage($configArray['Site']['url'] . '/API/GreenhouseAPI?method=authenticateTokens', $postData);
-			if (!empty($result)) {
-				$data = json_decode($result, true);
-				if(array_key_exists("result", $data))
-				{
-					$data = $data['result'];
-				}
-				$isValid = $data['success'];
-
-				if($isValid) {
-					return true;
-				}
+			require_once ROOT_DIR . '/services/API/GreenhouseAPI.php';
+			$greenhouseAPI = new GreenhouseAPI('internal');
+			$data = $greenhouseAPI->authenticateTokens($key1, $key2);
+			if (!empty($data['success'])) {
+				return true;
 			}
 		}
 
