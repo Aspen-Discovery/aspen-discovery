@@ -88,6 +88,12 @@ class UInterface extends Smarty {
 			}
 		}
 
+		if (IPAddress::showDebuggingInformation() && isset($_REQUEST['showTemplatePaths'])) {
+			// Separate compiled files so non-debug visitors never get the markers
+			$this->compile_id = 'templatePaths';
+			$this->registerFilter('pre', [$this, 'addTemplatePathComments']);
+		}
+
 
 		$this->plugins_dir = [
 			'plugins',
@@ -1227,38 +1233,18 @@ class UInterface extends Smarty {
 		}
 	}
 
-	public function startRenderCallback($template)
-	{
-		//echo get_class($template) . "<br><br>";
-		//var_dump($template->compiled);
-		//echo "<pre>" . var_export($template, true) . "</pre>";
-		if(true || $_REQUEST["debug"] == "true")
-		{
-			$path = $template->source->filepath;
-			echo "<div>start $path</div>";
+	public function addTemplatePathComments(string $source, Smarty_Internal_Template $template): string {
+		$path = $template->source->filepath;
+		// string:/eval: resources have no file
+		if (empty($path) || !$template->source->handler instanceof Smarty_Internal_Resource_File) {
+			return $source;
 		}
-		return $template;
-	}
-
-	public function endRenderCallback($template)
-	{
-		if(true || $_REQUEST["debug"] == "true")
-		{
-			$path = $template->source->filepath;
-			echo "<div>end $path</div>";
+		// Skip templates that do not produce HTML (emails, API output, JS/JSON/XML)
+		if (preg_match('#/(Emails|API)/|\.(txt|xml|json|js)\.tpl$#', $path)) {
+			return $source;
 		}
-		return $template;
-	}
-
-	public function createTemplate($template, $cache_id = null, $compile_id = null, $parent = null, $do_clone = true)
-	{
-		$tpl = parent::createTemplate($template, $cache_id, $compile_id, $parent, $do_clone);
-		//TODO these callbacks only work on locally rendered templates.
-		//we need to figure out how to embed things for dynamically loaded templates.
-		//looking at getRenderedTemplateCode in smarty_template_resource_base.php
-		$tpl->startRenderCallbacks[] = array($this, "startRenderCallback");
-		$tpl->endRenderCallbacks[] = array($this, "endRenderCallback");
-		return $tpl;
+		$path = str_replace('--', '-', $path);
+		return "<!-- BEGIN $path -->" . $source . "<!-- END $path -->";
 	}
 }
 
