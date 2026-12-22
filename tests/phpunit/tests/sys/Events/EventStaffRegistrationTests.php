@@ -354,7 +354,7 @@ class EventStaffRegistrationTests extends TestCase {
 		$this->assertFalse($reg->wasRegisteredByStaff());
 	}
 
-	// ── EventInstance::saveToUserEvents ──────────
+	// ── EventRegistrationService::saveToUserEvents ──────────
 
 	public function testSaveToUserEventsCreatesEntry(): void {
 		$setting = $this->ensureEventsIndexingSetting();
