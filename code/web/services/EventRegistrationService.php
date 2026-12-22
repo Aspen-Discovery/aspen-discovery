@@ -586,6 +586,21 @@ class EventRegistrationService {
 		return self::saveRegistrationToUserEvents($eventInstance, $userId, $staffUserId);
 	}
 
+	public static function getSubmittedEventFieldValues(EventInstance $eventInstance, array $request): array {
+		$eventType = $eventInstance->getEventType();
+		if ($eventType === null) {
+			return [];
+		}
+		$eventFieldValues = [];
+		foreach (array_keys($eventType->getFieldSetFieldsByUse(2)) as $eventFieldId) {
+			if (!isset($request[$eventFieldId]) || !is_string($request[$eventFieldId])) {
+				continue;
+			}
+			$eventFieldValues[$eventFieldId] = $request[$eventFieldId];
+		}
+		return $eventFieldValues;
+	}
+
 	private static function getRegistrationFor(int $userId, int $eventInstanceId): UserAspenEventInstanceRegistration|false {
 		$registration = new UserAspenEventInstanceRegistration();
 		$registration->userId = $userId;
