@@ -18,6 +18,7 @@ class EventStaffRegistrationTests extends TestCase {
 		require_once STAFF_REG_PATH_TO_ROOT . 'code/web/sys/Events/EventInstance.php';
 		require_once STAFF_REG_PATH_TO_ROOT . 'code/web/sys/Events/EventType.php';
 		require_once STAFF_REG_PATH_TO_ROOT . 'code/web/sys/Events/UserAspenEventInstanceRegistration.php';
+		require_once STAFF_REG_PATH_TO_ROOT . 'code/web/sys/Events/UserAspenEventInstanceRegistrationEventField.php';
 		require_once STAFF_REG_PATH_TO_ROOT . 'code/web/services/EventRegistrationService.php';
 		require_once STAFF_REG_PATH_TO_ROOT . 'code/web/sys/Events/EventsIndexingSetting.php';
 		require_once STAFF_REG_PATH_TO_ROOT . 'code/web/sys/Events/UserEventsEntry.php';
@@ -64,6 +65,7 @@ class EventStaffRegistrationTests extends TestCase {
 
 		$aspen_db->exec("DELETE FROM user_events_entry WHERE sourceId LIKE 'aspenEvent_%'");
 		$aspen_db->exec("DELETE FROM user_link");
+		$aspen_db->exec("DELETE FROM user_aspen_event_instance_registrations_event_field");
 		$aspen_db->exec("DELETE FROM user_aspen_event_instance_registrations");
 		$aspen_db->exec("DELETE FROM event_instance");
 		$aspen_db->exec("DELETE FROM event");
@@ -207,6 +209,46 @@ class EventStaffRegistrationTests extends TestCase {
 		$check->eventInstanceId = $this->eventInstance->id;
 		$check->find(true);
 		$this->assertEquals('registered', $check->status);
+	}
+
+	// ── registerUserForEvent with event field values ──
+
+	public function testRegisterUserSavesEventFieldValues(): void {
+		$user = $this->insertUser(40080);
+
+		$result = EventRegistrationService::registerUserForEvent((int)$user->id, (int)$this->eventInstance->id, null, [], [101 => 'Peanuts', 102 => '1']);
+		$this->assertTrue($result['success']);
+
+		$reg = new UserAspenEventInstanceRegistration();
+		$reg->userId = $user->id;
+		$reg->eventInstanceId = $this->eventInstance->id;
+		$reg->find(true);
+		$this->assertEquals([101 => 'Peanuts', 102 => '1'], UserAspenEventInstanceRegistrationEventField::getValuesForRegistration((int)$reg->id));
+	}
+
+	public function testRegisterUserSavesEventFieldValuesForInvitedUser(): void {
+		$user = $this->insertUser(40081);
+		$invited = $this->insertRegistration((int)$user->id, 'invited');
+
+		$result = EventRegistrationService::registerUserForEvent((int)$user->id, (int)$this->eventInstance->id, null, [], [101 => 'Peanuts']);
+		$this->assertTrue($result['success']);
+
+		$this->assertEquals([101 => 'Peanuts'], UserAspenEventInstanceRegistrationEventField::getValuesForRegistration((int)$invited->id));
+	}
+
+	public function testRegisterUserSavesNoEventFieldValuesWhenFull(): void {
+		for ($i = 0; $i < 3; $i++) {
+			$u = $this->insertUser(40082 + $i);
+			$this->insertRegistration((int)$u->id);
+		}
+		$user = $this->insertUser(40085);
+
+		$result = EventRegistrationService::registerUserForEvent((int)$user->id, (int)$this->eventInstance->id, null, [], [101 => 'Peanuts']);
+		$this->assertFalse($result['success']);
+
+		$fieldValues = new UserAspenEventInstanceRegistrationEventField();
+		$fieldValues->eventFieldId = 101;
+		$this->assertEquals(0, $fieldValues->count());
 	}
 
 	// ── unregisterUserFromEvent ─────────────────
@@ -354,7 +396,7 @@ class EventStaffRegistrationTests extends TestCase {
 		$this->assertFalse($reg->wasRegisteredByStaff());
 	}
 
-	// ── EventInstance::saveToUserEvents ──────────
+	// ── EventRegistrationService::saveToUserEvents ──────────
 
 	public function testSaveToUserEventsCreatesEntry(): void {
 		$setting = $this->ensureEventsIndexingSetting();

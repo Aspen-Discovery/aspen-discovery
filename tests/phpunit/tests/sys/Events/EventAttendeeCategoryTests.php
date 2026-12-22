@@ -320,28 +320,6 @@ class EventAttendeeCategoryTests extends TestCase {
 		$this->assertEquals(4, $total);
 	}
 
-	public function testGetTotalAttendeesForInstanceExcludesCancelledRegistrations(): void {
-		$active = $this->insertRegistration(30040);
-		$cancelled = $this->insertRegistration(30041);
-		$cancelled->cancelled = 1;
-		$cancelled->update();
-
-		// Cancelled registration won't have status='registered', but let's also set status
-		// to something that isn't 'registered' to be safe — though 'registered' + cancelled
-		// is the actual pattern. The query filters on status = 'registered'.
-		UserAspenEventInstanceRegistrationAttendee::saveForRegistration((int)$active->id, [
-			$this->categoryChild->id => 2,
-		]);
-		UserAspenEventInstanceRegistrationAttendee::saveForRegistration((int)$cancelled->id, [
-			$this->categoryChild->id => 3,
-		]);
-
-		$total = UserAspenEventInstanceRegistrationAttendee::getTotalAttendeesForInstance((int)$this->eventInstance->id);
-		// Both have status='registered' — the query only checks status, not cancelled flag.
-		// This tests actual behavior. If this is a bug, the test documents it.
-		$this->assertEquals(5, $total);
-	}
-
 	public function testGetTotalAttendeesForInstanceExcludesWaitingStatus(): void {
 		$registered = $this->insertRegistration(30050);
 		$waiting = $this->insertRegistration(30051, 'waiting');
@@ -387,7 +365,7 @@ class EventAttendeeCategoryTests extends TestCase {
 		$this->assertEmpty($counts);
 	}
 
-	// ── EventInstance::getRegistrationCount ──────
+	// ── EventRegistrationService::getRegistrationCount ──────
 
 	public function testGetRegistrationCountSumsAttendeesWhenCategoriesExist(): void {
 		$reg1 = $this->insertRegistration(30070);
@@ -422,7 +400,7 @@ class EventAttendeeCategoryTests extends TestCase {
 		$this->assertEquals(2, EventRegistrationService::getRegistrationCount((int)$instance->id));
 	}
 
-	// ── EventInstance::getAttendeeCategoryBreakdown ──
+	// ── EventRegistrationService::getAttendeeCategoryBreakdownForInstance ──
 
 	public function testGetAttendeeCategoryBreakdownReturnsFormattedArray(): void {
 		$reg = $this->insertRegistration(30090);
@@ -435,7 +413,7 @@ class EventAttendeeCategoryTests extends TestCase {
 		$instance->id = $this->eventInstance->id;
 		$instance->find(true);
 
-		$breakdown = EventRegistrationService::getAttendeeCategoryBreakdown((int)$instance->id);
+		$breakdown = EventRegistrationService::getAttendeeCategoryBreakdownForInstance((int)$instance->id);
 
 		$this->assertCount(2, $breakdown);
 
@@ -455,7 +433,7 @@ class EventAttendeeCategoryTests extends TestCase {
 		$instance->id = $this->eventInstance->id;
 		$instance->find(true);
 
-		$breakdown = EventRegistrationService::getAttendeeCategoryBreakdown((int)$instance->id);
+		$breakdown = EventRegistrationService::getAttendeeCategoryBreakdownForInstance((int)$instance->id);
 		$this->assertCount(2, $breakdown);
 
 		foreach ($breakdown as $entry) {
@@ -463,7 +441,7 @@ class EventAttendeeCategoryTests extends TestCase {
 		}
 	}
 
-	// ── EventInstance::hasAvailableSeats with multi-seat ──
+	// ── EventRegistrationService::hasAvailableSeats with multi-seat ──
 
 	public function testHasAvailableSeatsChecksAgainstRequestedSeatCount(): void {
 		// 10 seats total, register 8 attendees
@@ -609,7 +587,7 @@ class EventAttendeeCategoryTests extends TestCase {
 		$aspen_db->exec("DELETE FROM event_type WHERE id = " . (int)$bareType->id);
 	}
 
-	public function testReactivateCancelledRegistrationUpsertsAttendeeRows(): void {
+	public function testReRegisterAfterUnregisterSavesNewAttendeeRows(): void {
 		$user = $this->insertUser(31030);
 
 		// Initial registration
@@ -621,7 +599,6 @@ class EventAttendeeCategoryTests extends TestCase {
 		);
 		$this->assertTrue($r1['success']);
 
-		// Cancel
 		EventRegistrationService::unregisterUserFromEvent((int)$user->id, (int)$this->eventInstance->id);
 
 		// Re-register with different counts
@@ -643,7 +620,7 @@ class EventAttendeeCategoryTests extends TestCase {
 		$this->assertEquals(5, $total);
 	}
 
-	public function testReactivateCancelledRegistrationChecksCapacity(): void {
+	public function testReRegisterAfterUnregisterChecksCapacity(): void {
 		// Fill to 9 of 10
 		$filler = $this->insertRegistration(31040);
 		UserAspenEventInstanceRegistrationAttendee::saveForRegistration((int)$filler->id, [
@@ -657,16 +634,10 @@ class EventAttendeeCategoryTests extends TestCase {
 		]);
 
 		$user = $this->insertUser(31042);
-		// Create and cancel a registration
-		$reg = new UserAspenEventInstanceRegistration();
-		$reg->userId = $user->id;
-		$reg->eventInstanceId = $this->eventInstance->id;
-		$reg->status = 'registered';
-		$reg->cancelled = 1;
-		$reg->createdAt = date('Y-m-d H:i:s');
-		$reg->insert();
+		$this->insertRegistration((int)$user->id);
+		EventRegistrationService::unregisterUserFromEvent((int)$user->id, (int)$this->eventInstance->id);
 
-		// Try to reactivate with 2 seats (only 1 available)
+		// Try to re-register with 2 seats (only 1 available)
 		$result = EventRegistrationService::registerUserForEvent(
 			(int)$user->id,
 			(int)$this->eventInstance->id,

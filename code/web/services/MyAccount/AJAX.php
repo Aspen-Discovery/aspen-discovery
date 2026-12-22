@@ -8740,7 +8740,7 @@ class MyAccount_AJAX extends JSON_Action {
 
 		require_once ROOT_DIR . '/sys/DB/DatabaseTransaction.php';
 		try {
-			$eventFieldValues = array_filter($_REQUEST, 'is_numeric', ARRAY_FILTER_USE_KEY);
+			$eventFieldValues = EventRegistrationService::getSubmittedEventFieldValues($eventInstance, $_REQUEST);
 			DatabaseTransaction::runInTransaction(fn() => EventRegistrationService::writeRegistration($registration, $validatedCounts, $eventInstance, $userId, null, $eventFieldValues));
 		} catch (\Throwable $e) {
 			global $logger;

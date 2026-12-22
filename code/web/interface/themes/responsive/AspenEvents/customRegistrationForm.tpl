@@ -1,6 +1,7 @@
 {strip}
+{if !empty($attendeeCategories) || !empty($registrationFormStructure)}
 	<div class="page-section well well-sm">
-		<form method="post" id="eventRegistrationForm-{$eventSourceId}" name="eventRegistrationForm" role="form" onsubmit="return AspenDiscovery.Account.saveEventRegistrationInformation()">
+		<form method="post" id="eventRegistrationForm-{$eventSourceId}" name="eventRegistrationForm" role="form" onsubmit="return false;">
 			{include file="AspenEvents/attendeeCategories.tpl"}
 			{foreach from=$registrationFormStructure item=property}
 				{if is_array($property) && isset($property.property) && isset($property.type)}
@@ -13,4 +14,5 @@
 			{/foreach}
 		</form>
 	</div>
+{/if}
 {/strip}

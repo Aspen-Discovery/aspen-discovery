@@ -4863,7 +4863,7 @@ AspenDiscovery.Account = (function () {
 			const userId = userSelector ? userSelector.value : (userIdField ? userIdField.value : null);
 
 			const informationForm = document.getElementById(`eventRegistrationForm-${eventSourceId}`);
-			const registrationInformation = Object.fromEntries(new FormData(informationForm).entries());
+			const registrationInformation = informationForm ? Object.fromEntries(new FormData(informationForm).entries()) : {};
 
 			const url = Globals.path + "/MyAccount/AJAX";
 			const params = {
@@ -12503,15 +12503,10 @@ AspenDiscovery.Events = (function(){
 				userId: userId
 			};
 
-			const attendeeCategoryInputs = document.querySelectorAll('#staffRegistrationModal input[name^="attendeeCategory["]');
-			for (const input of attendeeCategoryInputs) {
-				const count = parseInt(input.value, 10) || 0;
-				if (count > 0) {
-					params[input.name] = count;
-				}
-			}
+			const registrationForm = document.getElementById(`eventRegistrationForm-${eventInstanceId}`);
+			const registrationInformation = registrationForm ? Object.fromEntries(new FormData(registrationForm).entries()) : {};
 
-			$.getJSON(url, params, function(data) {
+			$.getJSON(url, {...params, ...registrationInformation}, function(data) {
 				AspenDiscovery.showMessage(data.title, data.message, !data.success);
 				if (data.success) {
 					setTimeout(function() {
