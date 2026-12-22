@@ -13,12 +13,12 @@
 
 
 #   Indexing Tasks 
-7 3 * * *   sudo -u www-data    echo php /usr/local/aspen-discovery/code/web/cron/createSitemaps.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+7 3 * * *   sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/createSitemaps.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
 */5 * * * * sudo -u www-data    php /usr/local/aspen-discovery/docker/files/cron/checkBackgroundProcessesDocker.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
 
 #   Regular extracts that don't need to run continuously 
-*/5 * * * * sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/runJavaProcess.php {sitename} oai_indexer >/proc/1/fd/1 2>/proc/1/fd/2
-*/5 * * * * sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/runJavaProcess.php {sitename} reindexer nightly >/proc/1/fd/1 2>/proc/1/fd/2
+0 2 * * *   sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/runJavaProcess.php {sitename} oai_indexer >/proc/1/fd/1 2>/proc/1/fd/2
+0 2 * * *   sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/runJavaProcess.php {sitename} reindexer nightly >/proc/1/fd/1 2>/proc/1/fd/2
 
 #   New York Times Best seller Lists Updating 
 15 7 * * 5  sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/updateNYTLists.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
@@ -48,10 +48,30 @@
 #   Update Translations from Community 
 15 1 * * *    sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/updateCommunityTranslations.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
 
-#   Run Clam AV Scans 
-00 3 * * *  truncate -s0 /var/log/aspen-discovery/clam_av.log; /bin/clamscan --recursive=yes --quiet -i --exclude-dir=/var/lib/mysql --exclude-dir=/sys --exclude-dir=/data/aspen-discovery/{sitename}/solr7/ --exclude-dir=/var/log/aspen-discovery/{sitename} --exclude-dir=/data/aspen-discovery/{sitename}/covers/small --exclude-dir=/data/aspen-discovery/{sitename}/covers/medium --exclude-dir=/data/aspen-discovery/{sitename}/covers/large --log=/var/log/aspen-discovery/clam_av.log
-
 #   Generate Materials Request Hold Candidates 
-0 9 * * *    sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/generateMaterialRequestHoldCandidates.php template.linux >/proc/1/fd/1 2>/proc/1/fd/2
+0 9 * * *    sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/generateMaterialRequestHoldCandidates.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+
+#   Rebuild Solr search suggesters (autocomplete)
+5 2 * * *    sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/updateSuggesters.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+
+#   Maintenance cleanup
+15 * * * *   sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/cleanupSharedSessions.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+59 23 * * *  sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/purgeSoftDeleted.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+0 */12 * * * sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/purgeUserAppRequestLogs.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+0 3 * * *    sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/dismissYearInReviewMessages.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+
+#   Talpa
+0 1 * * *    sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/talpaWorksCron.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+0 2 1 * *    sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/talpaRecalculationCron.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+
+#   Patron-facing jobs (emails, ILS messages, reading history, events)
+#   Each only acts once its feature is configured in Aspen.
+0 6 * * *       sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/sendCampaignEmails.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+0 6 * * *       sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/sendCampaignEndingEmails.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+59 23 * * *     sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/updateCommunityEngagementMilestones.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+*/40 8-19 * * * sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/fetchILSMessages.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+*/59 8-19 * * * sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/sendILSMessages.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+*/5 * * * *     sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/loadInitialReadingHistory.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
+*/5 * * * *     sudo -u www-data    php /usr/local/aspen-discovery/code/web/cron/updateEventRegistrationInvitations.php {sitename} >/proc/1/fd/1 2>/proc/1/fd/2
 
 ## Cron needs a new line at the EOF to work properly

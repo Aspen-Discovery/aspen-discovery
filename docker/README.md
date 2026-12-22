@@ -84,6 +84,13 @@ Environment variables are synced to configuration files on every container start
 
 **Note:** Changing database credentials requires the MariaDB user to already exist. MariaDB only creates users on first initialization.
 
+## Scheduled Jobs
+
+The cron container rebuilds `conf/crontab` (inside `ASPEN_HOME`) from the image on every start, so
+don't edit it directly. To add site-specific jobs, put them in `conf/crontab_local`; it is appended to
+the generated crontab. If a start replaces a crontab that differs from the image's version, the
+previous file is kept as `conf/crontab.bak`.
+
 ## Services & Ports
 
 | Service | Port | Description |
