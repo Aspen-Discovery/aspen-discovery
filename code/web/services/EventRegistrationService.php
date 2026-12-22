@@ -18,7 +18,7 @@ class EventRegistrationService {
 	 * @param int|null $staffUserId The staff user performing the registration (null for self-registration)
 	 * @return array Result with success status and message
 	 */
-	public static function registerUserForEvent(int $userId, int $eventInstanceId, ?int $staffUserId = null, array $attendeeCounts = []): array {
+	public static function registerUserForEvent(int $userId, int $eventInstanceId, ?int $staffUserId = null, array $attendeeCounts = [], array $eventFieldValues = []): array {
 		$eventInstance = new EventInstance();
 		$eventInstance->id = $eventInstanceId;
 		if (!$eventInstance->find(true)) {
@@ -52,7 +52,7 @@ class EventRegistrationService {
 		$registration->registeredByStaffId = $staffUserId;
 
 		try {
-			DatabaseTransaction::runInTransaction(fn() => self::writeRegistration($registration, $validatedCounts, $eventInstance, $userId, $staffUserId));
+			DatabaseTransaction::runInTransaction(fn() => self::writeRegistration($registration, $validatedCounts, $eventInstance, $userId, $staffUserId, $eventFieldValues));
 		} catch (\Throwable $e) {
 			global $logger;
 			$logger->log("registerUserForEvent rolled back (userId=$userId, eventInstanceId=$eventInstanceId): " . $e->getMessage(), Logger::LOG_ERROR);

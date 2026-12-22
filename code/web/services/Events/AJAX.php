@@ -681,6 +681,7 @@ class Events_AJAX extends JSON_Action {
 		$eventType = $eventInstance->getEventType();
 		$attendeeCategories = $eventType !== null ? $eventType->getEventTypeAttendeeCategories() : [];
 		$interface->assign('attendeeCategories', $attendeeCategories);
+		$interface->assign('registrationFormStructure', $eventType !== null ? $eventType->getFieldSetFieldsByUse(2) : []);
 
 		return [
 			'success' => true,
@@ -754,8 +755,10 @@ class Events_AJAX extends JSON_Action {
 			$attendeeCounts = $_REQUEST['attendeeCategory'];
 		}
 
+		$eventFieldValues = EventRegistrationService::getSubmittedEventFieldValues($eventInstance, $_REQUEST);
+
 		$staffUserId = UserAccount::getActiveUserId();
-		return EventRegistrationService::registerUserForEvent((int)$userId, (int)$eventInstanceId, (int)$staffUserId, $attendeeCounts);
+		return EventRegistrationService::registerUserForEvent((int)$userId, (int)$eventInstanceId, (int)$staffUserId, $attendeeCounts, $eventFieldValues);
 	}
 
 	/**
