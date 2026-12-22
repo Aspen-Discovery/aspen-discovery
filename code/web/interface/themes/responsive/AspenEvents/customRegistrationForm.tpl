@@ -1,4 +1,5 @@
 {strip}
+{if !empty($attendeeCategories) || !empty($registrationFormStructure)}
 	<div class="page-section well well-sm">
 		<form method="post" id="eventRegistrationForm-{$eventSourceId}" name="eventRegistrationForm" role="form" onsubmit="return false;">
 			{include file="AspenEvents/attendeeCategories.tpl"}
@@ -13,4 +14,5 @@
 			{/foreach}
 		</form>
 	</div>
+{/if}
 {/strip}

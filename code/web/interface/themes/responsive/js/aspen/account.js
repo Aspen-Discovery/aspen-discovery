@@ -2397,7 +2397,7 @@ AspenDiscovery.Account = (function () {
 			const userId = userSelector ? userSelector.value : (userIdField ? userIdField.value : null);
 
 			const informationForm = document.getElementById(`eventRegistrationForm-${eventSourceId}`);
-			const registrationInformation = Object.fromEntries(new FormData(informationForm).entries());
+			const registrationInformation = informationForm ? Object.fromEntries(new FormData(informationForm).entries()) : {};
 
 			const url = Globals.path + "/MyAccount/AJAX";
 			const params = {

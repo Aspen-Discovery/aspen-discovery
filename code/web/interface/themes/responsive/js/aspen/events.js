@@ -966,7 +966,7 @@ AspenDiscovery.Events = (function(){
 			};
 
 			const registrationForm = document.getElementById(`eventRegistrationForm-${eventInstanceId}`);
-			const registrationInformation = Object.fromEntries(new FormData(registrationForm).entries());
+			const registrationInformation = registrationForm ? Object.fromEntries(new FormData(registrationForm).entries()) : {};
 
 			$.getJSON(url, {...params, ...registrationInformation}, function(data) {
 				AspenDiscovery.showMessage(data.title, data.message, !data.success);
