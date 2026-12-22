@@ -55,6 +55,7 @@
 		{if $AspenPWAEnabled}
 			{* manifest.json produced from code/web/services/AspenPWA/manifest.php *}
 			<link rel="manifest" href="/manifest.json"/>
+			<link rel="apple-touch-icon" href="/pwa-icon.png" sizes="512x512">
 		{/if}
 		{if !empty($themeCss)}{$themeCss}{if !empty($userFontSizeOverride)}<style>:root{ldelim}--aspen-base-font-size: {$userFontSizeOverride};{rdelim}</style>{/if}{/if}
 		{if $isRTL && !empty($themeRTLCss)}{$themeRTLCss}{if !empty($userFontSizeOverride)}<style>:root{ldelim}--aspen-base-font-size: {$userFontSizeOverride};{rdelim}</style>{/if}{/if}
