@@ -403,7 +403,6 @@ class UserList extends DataObject {
 						MIN(shelfLoc.shelfLocation) AS ShelfLocation
 					");
 
-					$listEntry->whereAdd("indexedCallNumber.callNumber != 'Libby' OR indexedCallNumber.callNumber IS NULL");
 					$listEntry->groupBy('user_list_entry.id');
 
 					// Use format-filtered call numbers consistently in ORDER BY.
@@ -432,7 +431,8 @@ class UserList extends DataObject {
 							ELSE 0
 						END ASC,
 						$filteredCallNumberCase ASC,
-						MIN(shelfLoc.shelfLocation) ASC
+						MIN(shelfLoc.shelfLocation) ASC,
+						user_list_entry.id ASC
 					");
 
 					// Availability sort: Sorts by total number of available copies.
