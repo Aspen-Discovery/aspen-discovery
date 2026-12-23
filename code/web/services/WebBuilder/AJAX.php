@@ -1389,7 +1389,7 @@ class WebBuilder_AJAX extends JSON_Action {
 					$response['css'] = $template->cssData;
 					$response['projectData'] = json_decode($template->templateContent, true);
 
-					$grapesPage->pageContent = json_decode($template->templateContent, true);
+					$grapesPage->pageContent = $template->templateContent;
 					$grapesPage->htmlData = $template->htmlData;
 					$grapesPage->cssData = $template->cssData;
 					$grapesPage->update();
