@@ -49,7 +49,7 @@ class WebBuilder_GrapesPage extends Action {
 		$canEdit = UserAccount::userHasPermission(	'Administer All Grapes Pages',
 		'Administer Library Grapes Pages');
 		$interface->assign('canEdit', $canEdit);
-		// $interface->assign('templateContent', $this->grapesPage->templateContent);
+		// $interface->assign('templateContent', $this->grapesPage->pageContent);
 		// $interface->assign('title', $title);
 
 		$templates = $this->grapesPage->getTemplates();

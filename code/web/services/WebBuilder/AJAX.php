@@ -1323,7 +1323,7 @@ class WebBuilder_AJAX extends JSON_Action {
 				];
 			}
 			$grapesPage->grapesGenId = $grapesGenId;
-			$grapesPage->templateContent = $projectData;
+			$grapesPage->pageContent = $projectData;
 			$grapesPage->htmlData = $html;
 			$grapesPage->cssData = $css;
 
@@ -1379,7 +1379,7 @@ class WebBuilder_AJAX extends JSON_Action {
 		$grapesPage->id = $grapesPageId;
 
 		if ($grapesPage->find(true)) {
-			if(empty($grapesPage->templateContent) && $grapesPage->templatesSelect !== null) {
+			if(empty($grapesPage->pageContent) && $grapesPage->templatesSelect !== null) {
 				$template = new GrapesTemplate();
 				$template->id = $grapesPage->templatesSelect;
 
@@ -1389,7 +1389,7 @@ class WebBuilder_AJAX extends JSON_Action {
 					$response['css'] = $template->cssData;
 					$response['projectData'] = json_decode($template->templateContent, true);
 
-					$grapesPage->templateContent = json_decode($template->templateContent, true);
+					$grapesPage->pageContent = $template->templateContent;
 					$grapesPage->htmlData = $template->htmlData;
 					$grapesPage->cssData = $template->cssData;
 					$grapesPage->update();
@@ -1397,11 +1397,11 @@ class WebBuilder_AJAX extends JSON_Action {
 					$response['success'] = false;
 					$response['message'] = 'Template not found';
 				}
-			} elseif (!empty($grapesPage->templateContent)) {
+			} elseif (!empty($grapesPage->pageContent)) {
 				$response['success'] = true;
 				$response['html'] = $grapesPage->htmlData;
 				$response['css'] = $grapesPage->cssData;
-				$response['projectData'] = json_decode($grapesPage->templateContent, true);
+				$response['projectData'] = json_decode($grapesPage->pageContent, true);
 			} else {
 				$response['success'] = false;
 				$response['message'] = 'Template Content and Template Select are both empty';
