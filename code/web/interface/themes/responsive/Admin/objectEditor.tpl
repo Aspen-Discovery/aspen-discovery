@@ -76,7 +76,12 @@
 			<div class="col-xs-12">
 				<div class="btn-group-sm">
 					{foreach from=$additionalObjectActions item=action}
-						<a class="btn btn-default"{if !empty($action.url)} href='{$action.url}'{/if}{if !empty($action.onclick)} onclick="{$action.onclick}"{/if} {if !empty($action.target) && ($action.target == "_blank")}target="_blank" {/if} >{if !empty($action.target) && ($action.target == "_blank")}<i class="fas fa-external-link-alt" role="presentation"></i> {/if} {translate text=$action.text isAdminFacing=true}</a>
+						{if !empty($action.disabled)}
+							<a class="btn btn-default disabled" aria-disabled="true">{translate text=$action.text isAdminFacing=true}</a>
+							<small class="muted help-block">{translate text=$action.disabledReason isAdminFacing=true}</small>
+						{else}
+							<a class="btn btn-default"{if !empty($action.url)} href='{$action.url}'{/if}{if !empty($action.onclick)} onclick="{$action.onclick}"{/if} {if !empty($action.target) && ($action.target == "_blank")}target="_blank" {/if} >{if !empty($action.target) && ($action.target == "_blank")}<i class="fas fa-external-link-alt" role="presentation"></i> {/if} {translate text=$action.text isAdminFacing=true}</a>
+						{/if}
 					{/foreach}
 				</div>
 			</div>

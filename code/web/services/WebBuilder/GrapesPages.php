@@ -55,14 +55,24 @@ class WebBuilder_GrapesPages extends ObjectEditor {
 	}
 
 	function getAdditionalObjectActions(?DataObject $existingObject): array {
-		$objectActions = [];
-		if (!empty($existingObject) && $existingObject instanceof GrapesPage) {
-			$objectActions[] = [
-				'text' => 'Open Editor',
-				'url' => '/WebBuilder/GrapesJSEditor?objectAction=edit&id=' . $existingObject->id . '&templateId=' . $existingObject->templatesSelect,
+		if (!$existingObject instanceof GrapesPage) {
+			return [];
+		}
+		if (empty($existingObject->id)) {
+			return [
+				[
+					'text' => 'Open Editor',
+					'disabled' => true,
+					'disabledReason' => 'Save this page to open it in the editor',
+				],
 			];
 		}
-		return $objectActions;	
+		return [
+			[
+				'text' => 'Open Editor',
+				'url' => '/WebBuilder/GrapesJSEditor?objectAction=edit&id=' . $existingObject->id . '&templateId=' . $existingObject->templatesSelect,
+			],
+		];
 	}
 
 	function getInstructions(): string {
