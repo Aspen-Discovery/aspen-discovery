@@ -124,6 +124,23 @@ class GrapesPage extends DB_LibraryLinkedObject {
 		return self::$_objectStructure[$context];
 	}
 
+	public function finishCopy($sourceId) : void {
+		$sourcePage = new GrapesPage();
+		$sourcePage->id = $sourceId;
+		if (!$sourcePage->find(true) || !$sourcePage->canActiveUserEdit()) {
+			return;
+		}
+
+		$copiedPage = new GrapesPage();
+		$copiedPage->id = $this->id;
+		if (!$copiedPage->find(true)) {
+			return;
+		}
+
+		$copiedPage->pageContent = $sourcePage->pageContent;
+		$copiedPage->update();
+	}
+
 	public function getFormattedContents() : string {
 		require_once ROOT_DIR . '/sys/Parsedown/AspenParsedown.php';
 		$parsedown = AspenParsedown::instance();
@@ -161,8 +178,6 @@ class GrapesPage extends DB_LibraryLinkedObject {
 	public function __get($name) {
 		if ($name == "libraries") {
 			return $this->getLibraries();
-		} elseif ($name == "pageContent") {
-			return $this->getTemplates();
 		} else {
 			return parent::__get($name);
 		}
@@ -171,8 +186,6 @@ class GrapesPage extends DB_LibraryLinkedObject {
 	public function __set($name, $value) {
 		if ($name == "libraries") {
 			$this->_libraries = $value;
-		} elseif ($name == "pageContent") {
-			$this->_pageContent = $value;
 		} else {
 			parent::__set($name, $value);
 		}
