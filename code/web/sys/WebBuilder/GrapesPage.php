@@ -116,7 +116,7 @@ class GrapesPage extends DB_LibraryLinkedObject {
 			],
 		];
 
-		if (!in_array($context, ['addNew', 'edit', 'save'])) {
+		if (!in_array($context, ['addNew', 'edit', 'save', 'copy', 'saveCopy'])) {
 			unset($structure['templatesSelect']);
 		}
 
