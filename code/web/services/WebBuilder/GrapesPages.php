@@ -55,7 +55,7 @@ class WebBuilder_GrapesPages extends ObjectEditor {
 	}
 
 	function getAdditionalObjectActions(?DataObject $existingObject): array {
-		if (!$existingObject instanceof GrapesPage) {
+		if (!($existingObject instanceof GrapesPage)) {
 			return [];
 		}
 		if (empty($existingObject->id)) {
