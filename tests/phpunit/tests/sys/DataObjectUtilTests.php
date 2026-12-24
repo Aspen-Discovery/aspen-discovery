@@ -15,6 +15,24 @@ class MockDataObject extends \DataObject {
 	}
 }
 
+class OneToManyParentMockDataObject extends \DataObject {
+	public $__table = 'one_to_many_parent_mock';
+	public $id;
+	public $children;
+}
+
+class OneToManyChildMockDataObject extends \DataObject {
+	public $__table = 'one_to_many_child_mock';
+	public $id;
+	public $name;
+	public $locationIds = [];
+
+	//Only the history written for the parent object is being tested
+	function objectHistoryEnabled(): bool {
+		return false;
+	}
+}
+
 class DataObjectUtilTests extends TestCase {
 	private array $property = [
 		'property' => 'fileContents',
@@ -42,6 +60,8 @@ class DataObjectUtilTests extends TestCase {
 		foreach ($this->tempFiles as $tempFile) {
 			@unlink($tempFile);
 		}
+		global $aspen_db;
+		$aspen_db->exec("DELETE FROM object_history WHERE objectType = " . $aspen_db->quote(OneToManyParentMockDataObject::class));
 	}
 
 	private function createObject(): MockDataObject {
@@ -120,5 +140,63 @@ class DataObjectUtilTests extends TestCase {
 		$this->uploadFile('Account.JSON', "  {\"type\":\"service_account\"}\n");
 		$this->process($object);
 		$this->assertSame('{"type":"service_account"}', $object->fileContents);
+	}
+
+	public static function oneToManyHistoryProvider(): array {
+		return [
+			'multi-select values are added' => ['locationIds', [], ['1' => '1', '2' => '2'], '', '1,2'],
+			'multi-select values are changed' => ['locationIds', ['1' => '1', '2' => '2'], ['2' => '2', '3' => '3'], '1,2', '2,3'],
+			'multi-select values are cleared' => ['locationIds', ['1' => '1'], null, '1', ''],
+			'text is changed' => ['name', 'old', 'new', 'old', 'new'],
+		];
+	}
+
+	#[DataProvider('oneToManyHistoryProvider')]
+	public function testOneToManyChangesAreRecordedInHistory(string $subPropertyName, mixed $oldValue, mixed $newValue, string $expectedOld, string $expectedNew): void {
+		$child = new OneToManyChildMockDataObject();
+		$child->id = 5;
+		$child->$subPropertyName = $oldValue;
+		$parent = new OneToManyParentMockDataObject();
+		$parent->id = 1;
+		$parent->children = [5 => $child];
+
+		$_REQUEST['childrenId'] = [5 => '5'];
+		if ($newValue !== null) {
+			$_REQUEST['children_' . $subPropertyName] = [5 => $newValue];
+		}
+
+		$warnings = [];
+		set_error_handler(function (int $level, string $message) use (&$warnings): bool {
+			$warnings[] = $message;
+			return true;
+		}, E_WARNING);
+		try {
+			\DataObjectUtil::processProperty($parent, $this->oneToManyProperty($subPropertyName), null);
+		} finally {
+			restore_error_handler();
+		}
+		$this->assertSame([], $warnings);
+
+		$history = new \DataObjectHistory();
+		$history->objectType = OneToManyParentMockDataObject::class;
+		$history->objectId = 1;
+		$this->assertTrue($history->find(true), 'Expected a history row to be written');
+		$this->assertSame($expectedOld, $history->oldValue);
+		$this->assertSame($expectedNew, $history->newValue);
+	}
+
+	private function oneToManyProperty(string $subPropertyName): array {
+		$subProperty = ['property' => $subPropertyName, 'type' => 'text'];
+		if ($subPropertyName == 'locationIds') {
+			$subProperty['type'] = 'multiSelect';
+			$subProperty['listStyle'] = 'checkboxList';
+		}
+		return [
+			'property' => 'children',
+			'type' => 'oneToMany',
+			'subObjectType' => OneToManyChildMockDataObject::class,
+			'structure' => [$subPropertyName => $subProperty],
+			'sortable' => false,
+		];
 	}
 }
