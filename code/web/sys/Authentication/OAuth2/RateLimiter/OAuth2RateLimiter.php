@@ -7,6 +7,10 @@ require_once ROOT_DIR . '/sys/Authentication/OAuth2/RateLimiter/OAuth2RateLimit.
  * Implements sliding window rate limiting for OAuth2 endpoints
  */
 class OAuth2RateLimiter {
+	// Limit of every API that has no entry in $rateLimits and of clients that set none
+	public const DEFAULT_API_REQUESTS = 100;
+	public const DEFAULT_API_WINDOW = 3600;
+
 	private static array $rateLimits = [
 		'token' => [
 			'requests' => 10,
@@ -34,10 +38,10 @@ class OAuth2RateLimiter {
 	public static function checkRateLimit(string $endpoint, string $clientId = '', string $ipAddress = ''): array {
 		global $logger;
 		
-		// Get rate limit config for endpoint
-		$config = self::$rateLimits[$endpoint] ?? [
-			'requests' => 100,
-			'window' => 3600,
+		// A limit set on the client replaces the endpoint's limit for that client
+		$config = self::getClientRateLimit($clientId) ?? self::$rateLimits[$endpoint] ?? [
+			'requests' => self::DEFAULT_API_REQUESTS,
+			'window' => self::DEFAULT_API_WINDOW,
 			'description' => 'Default API rate limit'
 		];
 
@@ -86,6 +90,19 @@ class OAuth2RateLimiter {
 			'resetTime' => $resetTime,
 			'message' => 'Request allowed'
 		];
+	}
+
+	private static function getClientRateLimit(string $clientId): ?array {
+		if (empty($clientId)) {
+			return null;
+		}
+		require_once ROOT_DIR . '/sys/Authentication/OAuth2/OAuth2Client.php';
+		$client = new OAuth2Client();
+		$client->client_id = $clientId;
+		if (!$client->find(true)) {
+			return null;
+		}
+		return $client->getRateLimit();
 	}
 
 	/**
