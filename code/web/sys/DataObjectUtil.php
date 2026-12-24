@@ -591,8 +591,8 @@ class DataObjectUtil {
 										$primaryKey = $object->__primaryKey;
 										$history->objectId = $object->$primaryKey;
 										$history->propertyName = DataObjectUtil::getHistoryPropertyName($object, $propertyName . '.' . $subPropertyName);
-										$history->oldValue = (string)$oldValue;
-										$history->newValue = (string)$subObject->$subPropertyName;
+										$history->oldValue = self::getHistoryValue($oldValue);
+										$history->newValue = self::getHistoryValue($subObject->$subPropertyName);
 										$history->changedBy = UserAccount::getActiveUserId();
 										$history->changeDate = time();
 										$history->insert();
@@ -711,6 +711,16 @@ class DataObjectUtil {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Convert a property value to text for history logging. Multi-select values are arrays, so join them with commas.
+	 *
+	 * @param mixed $value
+	 * @return string
+	 */
+	private static function getHistoryValue(mixed $value): string {
+		return is_array($value) ? implode(',', $value) : (string)$value;
 	}
 
 	/**
