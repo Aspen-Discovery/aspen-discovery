@@ -42,6 +42,7 @@ class AccountProfile extends DataObject {
 	public $ssoSettingId;
     public $carlXViewVersion;
 	public $enableFetchingIlsMessages;
+	public $exactLocationMatching;
 
 	/** @var bool|IndexingProfile|null */
 	private $_indexingProfile = false;
@@ -219,6 +220,15 @@ class AccountProfile extends DataObject {
 						'validationPattern' => "^https?:\/\/[-a-zA-Z0-9_.]*(:[0-9]{1,4})?([-\/a-zA-Z0-9_?&=.]*)$",
 						'validationMessage' => 'Please enter a valid URL. The URL may include port number.',
 						'relatedIls' => ['koha','sierra']
+					],
+					'exactLocationMatching' => [
+						'property' => 'exactLocationMatching',
+						'type' => 'checkbox',
+						'label' => 'Use Exact Hold Pickup Location Matching',
+						'description' => 'Whether hold pickup locations returned by Sierra must match Aspen location codes exactly. When unchecked, an Aspen location is valid if a Sierra code starts with its code.',
+						'default' => false,
+						'hideInLists' => true,
+						'relatedIls' => ['sierra']
 					],
 					'patronApiUrl' => [
 						'property' => 'patronApiUrl',

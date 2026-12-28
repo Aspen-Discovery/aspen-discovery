@@ -502,12 +502,12 @@ class Sierra extends AbstractIlsDriver {
 	 * Filters the supplied Aspen pickup locations down to those Sierra reports as valid for this patron and record.
 	 * If Sierra cannot be reached or returns no hold shelf data, the locations are returned unchanged.
 	 *
-	 * @param string $recordId
+	 * @param string|null $recordId
 	 * @param User $patron
 	 * @param array $locations Location objects (or arrays with a 'code' key); keys are preserved
 	 * @return array The filtered locations
 	 */
-	public function getValidPickupLocationsForRecordFromILS($recordId, $patron, $locations): array {
+	public function getValidPickupLocationsForRecordFromILS(?string $recordId, User $patron, array $locations): array {
 		if ($recordId == null) {
 			return $locations;
 		}
@@ -536,12 +536,11 @@ class Sierra extends AbstractIlsDriver {
 
 	/**
 	 * Whether pickup locations returned by Sierra must match Aspen location codes exactly.
+	 * Controlled per account profile.
 	 * @return bool
 	 */
 	protected function useExactLocationMatching(): bool {
-		require_once ROOT_DIR . '/sys/SystemVariables.php';
-		$systemVariables = SystemVariables::getSystemVariables();
-		return !empty($systemVariables) && !empty($systemVariables->exactLocationMatching);
+		return !empty($this->accountProfile->exactLocationMatching);
 	}
 
 	/**

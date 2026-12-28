@@ -537,12 +537,12 @@ abstract class AbstractIlsDriver extends AbstractDriver {
 	/**
 	 * Filters the supplied pickup locations to those the ILS reports as valid for this patron and record.
 	 * ILSs that do not support this return the locations unchanged.
-	 * @param string $recordId
+	 * @param string|null $recordId
 	 * @param User $patron
 	 * @param array $locations
 	 * @return array The filtered locations
 	 */
-	public function getValidPickupLocationsForRecordFromILS($recordId, $patron, $locations): array {
+	public function getValidPickupLocationsForRecordFromILS(?string $recordId, User $patron, array $locations): array {
 		return $locations;
 	}
 	/**

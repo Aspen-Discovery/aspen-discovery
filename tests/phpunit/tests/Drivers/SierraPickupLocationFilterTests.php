@@ -8,34 +8,35 @@ if (!defined('ROOT_DIR')) {
 }
 require_once ROOT_DIR . '/Drivers/AbstractIlsDriver.php';
 require_once ROOT_DIR . '/Drivers/Sierra.php';
+require_once ROOT_DIR . '/sys/Account/User.php';
 
 /**
- * Sierra driver with the API call and system variable lookup replaced, so the pickup location
+ * Sierra driver with the API call replaced and a stand-in account profile, so the pickup location
  * filtering can be exercised without a Sierra server or database.
  */
 class SierraPickupLocationTestDriver extends Sierra {
 	public $cannedResponse = null;
-	public $exactMatch = false;
 	public $requestedUrls = [];
 
 	public function __construct() {
 		$this->accountProfile = (object)[
 			'vendorOpacUrl' => 'https://sierra.example.org',
 			'apiVersion' => 6,
+			'exactLocationMatching' => 0,
 		];
+	}
+
+	public function setExactLocationMatching(bool $exactMatch): void {
+		$this->accountProfile->exactLocationMatching = $exactMatch ? 1 : 0;
 	}
 
 	public function _callUrl($requestType, $url) {
 		$this->requestedUrls[] = $url;
 		return $this->cannedResponse;
 	}
-
-	protected function useExactLocationMatching(): bool {
-		return $this->exactMatch;
-	}
 }
 
-class SierraPickupLocationFilterTest extends TestCase {
+class SierraPickupLocationFilterTests extends TestCase {
 
 	private static function location(string $code, int $id): object {
 		return (object)['code' => $code, 'locationId' => $id, 'displayName' => "Branch $code"];
@@ -52,6 +53,12 @@ class SierraPickupLocationFilterTest extends TestCase {
 
 	private static function codesOf(array $locations): array {
 		return array_values(array_map(fn($l) => is_object($l) ? $l->code : ($l['code'] ?? $l), $locations));
+	}
+
+	private static function patron(string $uniqueIlsId): User {
+		$patron = new User();
+		$patron->unique_ils_id = $uniqueIlsId;
+		return $patron;
 	}
 
 	private static function holdshelfResponse(array $codes, ?string $selected = null): object {
@@ -122,9 +129,9 @@ class SierraPickupLocationFilterTest extends TestCase {
 
 	public function testParsesSierraResponseIncludingSelected(): void {
 		$driver = new SierraPickupLocationTestDriver();
-		$driver->exactMatch = true;
+		$driver->setExactLocationMatching(true);
 		$driver->cannedResponse = self::holdshelfResponse([' 30 '], '3');
-		$patron = (object)['unique_ils_id' => '12345'];
+		$patron = self::patron('12345');
 
 		$result = $driver->getValidPickupLocationsForRecordFromILS('.b10000012', $patron, self::aspenLocations('3', '30', '36'));
 
@@ -135,12 +142,12 @@ class SierraPickupLocationFilterTest extends TestCase {
 	public function testSettingTogglesBehaviour(): void {
 		$driver = new SierraPickupLocationTestDriver();
 		$driver->cannedResponse = self::holdshelfResponse(['10']);
-		$patron = (object)['unique_ils_id' => '1'];
+		$patron = self::patron('1');
 		$locations = self::aspenLocations('1', '10', '12');
 
-		$driver->exactMatch = false;
+		$driver->setExactLocationMatching(false);
 		$this->assertSame(['1', '10'], self::codesOf($driver->getValidPickupLocationsForRecordFromILS('.b1234', $patron, $locations)));
-		$driver->exactMatch = true;
+		$driver->setExactLocationMatching(true);
 		$this->assertSame(['10'], self::codesOf($driver->getValidPickupLocationsForRecordFromILS('.b1234', $patron, $locations)));
 	}
 
@@ -155,18 +162,18 @@ class SierraPickupLocationFilterTest extends TestCase {
 	#[DataProvider('fallbackResponses')]
 	public function testFallsBackToUnfilteredLocations($response): void {
 		$driver = new SierraPickupLocationTestDriver();
-		$driver->exactMatch = true;
+		$driver->setExactLocationMatching(true);
 		$driver->cannedResponse = $response;
 		$locations = self::aspenLocations('1', '10');
 
-		$this->assertSame($locations, $driver->getValidPickupLocationsForRecordFromILS('.b1234', (object)['unique_ils_id' => '1'], $locations));
+		$this->assertSame($locations, $driver->getValidPickupLocationsForRecordFromILS('.b1234', self::patron('1'), $locations));
 	}
 
 	public function testMissingRecordIdReturnsLocationsWithoutCallingSierra(): void {
 		$driver = new SierraPickupLocationTestDriver();
 		$locations = self::aspenLocations('1', '10');
 
-		$this->assertSame($locations, $driver->getValidPickupLocationsForRecordFromILS(null, (object)['unique_ils_id' => '1'], $locations));
+		$this->assertSame($locations, $driver->getValidPickupLocationsForRecordFromILS(null, self::patron('1'), $locations));
 		$this->assertSame([], $driver->requestedUrls);
 	}
 }

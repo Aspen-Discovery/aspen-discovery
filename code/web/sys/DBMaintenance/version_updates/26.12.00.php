@@ -42,13 +42,13 @@ function getUpdates26_12_00(): array {
 		//jacob - OpenFifth
 
 		//nick - ByWater
-		'exact_location_matching_sierra' => [
-			'title' => 'Exact location matching (Sierra only)',
+		'account_profile_exact_location_matching' => [
+			'title' => 'Account Profile - Exact pickup location matching (Sierra only)',
 			'description' => 'When using the ILS to determine valid pickup locations use exact matching against locations defined in Aspen.',
 			'sql' => [
-				'ALTER TABLE system_variables ADD COLUMN exactLocationMatching TINYINT(1) NOT NULL DEFAULT 0',
+				'ALTER TABLE account_profiles ADD COLUMN exactLocationMatching TINYINT(1) NOT NULL DEFAULT 0',
 			],
-		], //exact_location_matching_sierra
+		], //account_profile_exact_location_matching
 
 	];
 }
