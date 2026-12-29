@@ -59,6 +59,13 @@ else
     log_warn "/etc/apache2/envvars not found"
 fi
 
+# Values set by mpm_event.envvars, sourced with envvars above
+if ! [[ "$APACHE_MAX_REQUEST_WORKERS" =~ ^[1-9][0-9]*$ ]]; then
+    log_error "APACHE_MAX_REQUEST_WORKERS must be a positive number, got: $APACHE_MAX_REQUEST_WORKERS"
+    exit 1
+fi
+log_info "Apache MaxRequestWorkers: $APACHE_MAX_REQUEST_WORKERS"
+
 # Move to docker directory
 cd "/usr/local/aspen-discovery/docker/files/apache2/" || {
     log_error "Cannot change to docker directory"

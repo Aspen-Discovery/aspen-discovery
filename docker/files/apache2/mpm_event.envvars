@@ -1,0 +1,7 @@
+
+# Aspen: sizes the event MPM (mpm_event.conf). Appended to envvars so apache.sh and apache2ctl see the
+# same values. Each thread serves one active request, so MaxRequestWorkers is how many run at once.
+export APACHE_MAX_REQUEST_WORKERS="${APACHE_MAX_REQUEST_WORKERS:-400}"
+export APACHE_THREADS_PER_CHILD=25
+export APACHE_SERVER_LIMIT=$(( (APACHE_MAX_REQUEST_WORKERS + APACHE_THREADS_PER_CHILD - 1) / APACHE_THREADS_PER_CHILD ))
+export APACHE_MAX_SPARE_THREADS=$(( APACHE_THREADS_PER_CHILD * 3 ))

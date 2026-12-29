@@ -120,7 +120,6 @@ try {
 	
 	//Conf directory
 	DockerLogger::setPermissions("$configDir/conf", $newOwner, '755');
-	DockerLogger::setPermissions("$configDir/conf/php-fpm.conf", $newOwner, '755');
 	DockerLogger::setPermissions("$configDir/httpd-$siteName.conf", 'root', '644');
 	DockerLogger::setPermissions("$configDir/conf/crontab_settings.txt", 'root', '644');
 	DockerLogger::setPermissions("$configDir/conf/crontab", 'root', '644');
@@ -135,11 +134,6 @@ try {
 	//Copy the httpd conf file
 	$apacheDir = "/etc/apache2";
 	copy("$configDir/httpd-$siteName.conf", "$apacheDir/sites-enabled/httpd-$siteName.conf");
-	
-	//Copy the php-fpm config file
-	$phpVersion = PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION;
-	$phpDir = "/etc/php/$phpVersion";
-	copy("$configDir/conf/php-fpm.conf", $phpDir . "/fpm/pool.d/php-fpm.conf");
 
 	DockerLogger::info("Permissions and ownership assigned successfully");
 
