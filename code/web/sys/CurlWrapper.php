@@ -90,10 +90,17 @@ class CurlWrapper {
 			$this->setOption(CURLOPT_CONNECTTIMEOUT, $this->connectTimeout);
 			$this->setOption(CURLOPT_TIMEOUT, $this->timeout);
 			$this->setOption(CURLOPT_HTTPHEADER, $this->headers);
-			$this->setOption(CURLOPT_HEADERFUNCTION, [
-				$this,
-				'curlResponseHeaderCallback',
-			]);
+			// Reference $this weakly: a strong reference from the handle back to the wrapper forms a
+			// cycle that delays __destruct, and closing the connection, until the cycle collector runs.
+			$weakWrapper = WeakReference::create($this);
+			$this->setOption(CURLOPT_HEADERFUNCTION, static function ($curlHandle, string $headerLine) use ($weakWrapper): int {
+				$curlWrapper = $weakWrapper->get();
+				if ($curlWrapper === null) {
+					// The wrapper is already gone; curl still needs the length of the header line it handled.
+					return strlen($headerLine);
+				}
+				return $curlWrapper->curlResponseHeaderCallback($curlHandle, $headerLine);
+			});
 
 			global $configArray;
 			if (IPAddress::showDebuggingInformation() && $configArray['System']['debugCurl']) {
