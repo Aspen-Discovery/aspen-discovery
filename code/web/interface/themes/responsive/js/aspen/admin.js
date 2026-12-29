@@ -3232,6 +3232,10 @@ AspenDiscovery.Admin = (function () {
 			var url = Globals.path + "/Admin/AJAX?method=batchUpdateHolidays&scope=" + scope;
 			var params = new FormData();
 			params.append('holidayInfo', holidayInfo);
+			var holidayYear = $('#holidayYear').val();
+			if (holidayYear) {
+				params.append('holidayYear', holidayYear);
+			}
 
 			$.ajax({
 				url: url,

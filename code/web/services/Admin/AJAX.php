@@ -1903,12 +1903,22 @@ class Admin_AJAX extends JSON_Action {
 	public function batchUpdateHolidays() : array {
 		$this->requireLoggedInUser();
 		$this->checkRequiredPermission(['Library ILS Connection', 'Library Holidays']);
+		require_once ROOT_DIR . '/sys/LibraryLocation/LocationHours.php';
+		require_once ROOT_DIR . '/sys/Utils/HolidayBatchUpdateUtils.php';
 
-		$holidayInformation = $_REQUEST['holidayInfo'];
-		$scope = $_REQUEST['scope'];
-		$currentYear = date('Y');
+		$holidayInformation = $_REQUEST['holidayInfo'] ?? '';
+		$scope = $_REQUEST['scope'] ?? 'library';
+		if (!in_array($scope, ['library', 'location', 'all'])) {
+			$scope = 'library';
+		}
+		//Dates entered without a year use the year selected in the form (the current year by default)
+		$defaultYear = (int)date('Y');
+		if (!empty($_REQUEST['holidayYear']) && preg_match('/^\d{4}$/', $_REQUEST['holidayYear'])) {
+			$defaultYear = (int)$_REQUEST['holidayYear'];
+		}
 		$holidaysAdded = 0;
 		$locationClosuresAdded = 0;
+		$linesNotApplied = [];
 		$dayMap = [
 			'sun' => 0,
 			'mon' => 1,
@@ -1928,7 +1938,7 @@ class Admin_AJAX extends JSON_Action {
 		}
 
 		//parse data
-		$rows = $this->parseSierraHolidayData($holidayInformation);
+		$rows = HolidayBatchUpdateUtils::parseSierraHolidayData($holidayInformation);
 
 		$libraryCodes = [];
 		$library = new Library();
@@ -1938,219 +1948,154 @@ class Admin_AJAX extends JSON_Action {
 		}
 		$holidayLocationsByLibrary = [];
 		$locationCodes = [];
+		$libraryIdForLocation = [];
 		$location = new Location();
 		$location->find();
 		while ($location->fetch()){
 			$locationCodes[$location->locationId] = $location->code;
+			$libraryIdForLocation[$location->locationId] = $location->libraryId;
 
 			if (!empty($location->showInHolidayHoursTable)) {
 				$holidayLocationsByLibrary[$location->libraryId][] = $location->locationId;
 			}
 		}
 
-
 		//go through each row and update according to user permissions and scope
 		foreach ($rows as $row) {
 			$libraryLocationCode = $row[0];
 			$holidayDate = $row[1];
-			$holidayDates = [];
 
-			if (strlen($holidayDate) > 3){
-				$holidayDate = $currentYear . '-' . str_replace('/', '-', $holidayDate);
+			$dayOfWeek = ctype_alpha($holidayDate) ? strtolower(substr($holidayDate, 0, 3)) : '';
+			$isDayOfWeek = array_key_exists($dayOfWeek, $dayMap);
+			if ($isDayOfWeek) {
+				$datesToAdd = HolidayBatchUpdateUtils::getDatesForDayOfWeek($dayOfWeek, $defaultYear);
 			} else {
-				$holidayDates = $this->getDatesForDayOfWeek($holidayDate);
+				$parsedDate = HolidayBatchUpdateUtils::parseHolidayDate($holidayDate, $defaultYear);
+				if ($parsedDate == null) {
+					$linesNotApplied[] = [
+						'line' => "$libraryLocationCode $holidayDate",
+						'reason' => 'The date could not be read',
+					];
+					continue;
+				}
+				$datesToAdd = [$parsedDate];
 			}
-			$datesToAdd = !empty($holidayDates) ? $holidayDates : [$holidayDate];
 
-			if ($libraryLocationCode == "?????") { //update all libraries
-				if ($scope == 'library' || $scope == 'all') {
-					foreach ($libraryCodes as $libId => $libraryCode) {
-						if (empty($libraryList) || array_key_exists($libId, $libraryList)) {
-							$holidaysAdded += $this->addHolidayRowsForLibrary($libId, $datesToAdd, $holidayLocationsByLibrary);
-						}
+			$matchedLibraries = [];
+			$matchedLocations = [];
+			if ($scope == 'library' || $scope == 'all') {
+				$matchedLibraries = HolidayBatchUpdateUtils::getCodeMatches($libraryLocationCode, $libraryCodes);
+				foreach ($matchedLibraries as $libId) {
+					if (empty($libraryList) || array_key_exists($libId, $libraryList)) {
+						$holidaysAdded += $this->addHolidayRowsForLibrary($libId, $datesToAdd, $holidayLocationsByLibrary);
 					}
 				}
-				if (($scope == 'location' || $scope == 'all') && strlen($holidayDate) == 3) {
-					foreach ($locationCodes as $locId => $locationCode) {
-						if (empty($locationList) || array_key_exists($locId, $locationList)) {
-							require_once ROOT_DIR . '/sys/LibraryLocation/LocationHours.php';
-							$locationClosure = new LocationHours();
-							$locationClosure->locationId = $locId;
-							$locationClosure->day = $dayMap[$holidayDate];
-							if (!$locationClosure->find(true)) {
-								$locationClosure->closed = 1;
-								$locationClosure->open = '00:00:00';
-								$locationClosure->close = '00:00:00';
-								if ($locationClosure->insert()) {
-									$locationClosuresAdded++;
-								}
-							}
-						}
+			}
+
+			if ($scope == 'location' || $scope == 'all') {
+				$matchedLocations = HolidayBatchUpdateUtils::getCodeMatches($libraryLocationCode, $locationCodes);
+				foreach ($matchedLocations as $locId) {
+					if (!empty($locationList) && !array_key_exists($locId, $locationList)) {
+						continue;
 					}
-				}
-			} else {
-				$libraryLocationCode = strtr($libraryLocationCode, ['?' => '.', '*' => '.*']);
-				if ($scope == 'library' || $scope == 'all') {
-					$libraries = preg_grep("/^" . $libraryLocationCode . "/", $libraryCodes);
-					foreach ($libraries as $libId => $lib) {
-						if (empty($libraryList) || array_key_exists($libId, $libraryList)) {
-							$holidaysAdded += $this->addHolidayRowsForLibrary($libId, $datesToAdd, $holidayLocationsByLibrary);
-						}
-					}
-				}
- 
-				if ((($scope == 'location' || $scope == 'all')) && strlen($holidayDate) == 3) {
-					$locations = preg_grep("/^" . $libraryLocationCode . "/", $locationCodes);
-					foreach ($locations as $locId => $loc){
-						if (empty($locationList) || array_key_exists($locId, $locationList)) {
-							require_once ROOT_DIR . '/sys/LibraryLocation/LocationHours.php';
-							$locationClosure = new LocationHours();
-							$locationClosure->locationId = $locId;
-							$locationClosure->day = $dayMap[$holidayDate];
+					if ($isDayOfWeek) {
+						//Weekly closures are saved in the location's hours
+						$locationClosure = new LocationHours();
+						$locationClosure->locationId = $locId;
+						$locationClosure->day = $dayMap[$dayOfWeek];
+						if (!$locationClosure->find(true)) {
 							$locationClosure->closed = 1;
-							if (!$locationClosure->find(true)) {
-								$locationClosure->open = '00:00:00';
-								$locationClosure->close = '00:00:00';
-								if ($locationClosure->insert()) {
-									$locationClosuresAdded++;
-								}
+							$locationClosure->open = '00:00:00';
+							$locationClosure->close = '00:00:00';
+							if ($locationClosure->insert()) {
+								$locationClosuresAdded++;
 							}
+						}
+					} else {
+						//Specific dates are saved as holidays for the location
+						$libraryId = $libraryIdForLocation[$locId];
+						if (in_array($locId, $holidayLocationsByLibrary[$libraryId] ?? [])) {
+							$holidaysAdded += $this->addHolidayRowsForLocation($locId, $libraryId, $datesToAdd);
 						}
 					}
 				}
 			}
+
+			if (empty($matchedLibraries) && empty($matchedLocations)) {
+				$linesNotApplied[] = [
+					'line' => "$libraryLocationCode $holidayDate",
+					'reason' => $scope == 'library' ? 'No Library System has a matching ILS Code' : ($scope == 'location' ? 'No Location has a matching code' : 'No Library System or Location has a matching code'),
+				];
+			}
 		}
-		if ($scope == 'all') {
-			return [
-				'success' => true,
-				'title' => translate([
-					'text' => 'Success!',
-					'isAdminFacing' => true,
-				]),
-				'message' => translate([
-					'text' => 'Successfully added %1% library holidays and %2% location closures',
-					1 => $holidaysAdded,
-					2 => $locationClosuresAdded,
-					'isAdminFacing' => true,
-				]),
-			];
-		} elseif ($scope == 'library') {
-			return [
-				'success' => true,
-				'title' => translate([
-					'text' => 'Success!',
-					'isAdminFacing' => true,
-				]),
-				'message' => translate([
-					'text' => 'Successfully added %1% library holidays',
-					1 => $holidaysAdded,
-					'isAdminFacing' => true,
-				]),
-			];
+
+		if ($scope == 'library') {
+			$message = translate([
+				'text' => 'Successfully added %1% library holidays',
+				1 => $holidaysAdded,
+				'isAdminFacing' => true,
+			]);
+		} else {
+			$message = translate([
+				'text' => 'Successfully added %1% holidays and %2% location closures',
+				1 => $holidaysAdded,
+				2 => $locationClosuresAdded,
+				'isAdminFacing' => true,
+			]);
 		}
+		if (!empty($linesNotApplied)) {
+			$message .= '<br><br>' . translate([
+				'text' => 'These lines were not applied:',
+				'isAdminFacing' => true,
+			]) . '<ul>';
+			foreach ($linesNotApplied as $lineNotApplied) {
+				$message .= '<li><code>' . htmlspecialchars($lineNotApplied['line']) . '</code>: ' . translate([
+					'text' => $lineNotApplied['reason'],
+					'isAdminFacing' => true,
+				]) . '</li>';
+			}
+			$message .= '</ul>';
+		}
+
 		return [
 			'success' => true,
 			'title' => translate([
 				'text' => 'Success!',
 				'isAdminFacing' => true,
 			]),
-			'message' => translate([
-				'text' => 'Successfully added %1% location closures',
-				1 => $locationClosuresAdded,
-				'isAdminFacing' => true,
-			]),
+			'message' => $message,
 		];
 	}
 
 	private function addHolidayRowsForLibrary(int $libraryId, array $datesToAdd, array $holidayLocationsByLibrary): int {
-		require_once ROOT_DIR . '/sys/LibraryLocation/Holiday.php';
-
 		$holidaysAdded = 0;
 		$locationIds = $holidayLocationsByLibrary[$libraryId] ?? [];
-		foreach ($datesToAdd as $dateToAdd) {
-			foreach ($locationIds as $locationId) {
-				$holiday = new Holiday();
-				$holiday->locationId = $locationId;
-				$holiday->date = $dateToAdd;
-				if (!$holiday->find(true)) {
-					$holiday->libraryId = $libraryId;
-					$holiday->name = '';
-					$holiday->closed = 1;
-					$holiday->open = null;
-					$holiday->close = null;
-					if ($holiday->insert()) {
-						$holidaysAdded++;
-					}
-				}
-			}
+		foreach ($locationIds as $locationId) {
+			$holidaysAdded += $this->addHolidayRowsForLocation($locationId, $libraryId, $datesToAdd);
 		}
 		return $holidaysAdded;
 	}
 
+	private function addHolidayRowsForLocation(int $locationId, int $libraryId, array $datesToAdd): int {
+		require_once ROOT_DIR . '/sys/LibraryLocation/Holiday.php';
 
-	private function parseSierraHolidayData($holidayInformation): array {
-		//parse text into an array of rows that are an array of columns
-		$rows = [];
-
-		// Split into lines
-		$lines = preg_split('/\r?\n/', trim($holidayInformation));
-
-		foreach ($lines as $line) {
-			//replace commas with spaces since we split info up based on whitespace between values later
-			$line = trim(str_replace(',', ' ', $line));
-
-			// Skip blank lines
-			if ($line === '') {
-				continue;
+		$holidaysAdded = 0;
+		foreach ($datesToAdd as $dateToAdd) {
+			$holiday = new Holiday();
+			$holiday->locationId = $locationId;
+			$holiday->date = $dateToAdd;
+			if (!$holiday->find(true)) {
+				$holiday->libraryId = $libraryId;
+				$holiday->name = '';
+				$holiday->closed = 1;
+				$holiday->open = null;
+				$holiday->close = null;
+				if ($holiday->insert()) {
+					$holidaysAdded++;
+				}
 			}
-
-			// Primary split: one or more tabs OR two or more consecutive spaces
-			$cols = preg_split('/\t+|\s{2,}/', $line, -1, PREG_SPLIT_NO_EMPTY);
-
-			// Fallback: if only 1 column found, try splitting on any whitespace
-			if (count($cols) < 2) {
-				$cols = preg_split('/\s+/', $line, 3, PREG_SPLIT_NO_EMPTY);
-			}
-
-			$count = count($cols);
-
-			if ($count >= 3) {
-				// 3+ columns: skip the first (number prefix), keep the next two
-				$rows[] = array_map('trim', array_slice($cols, 1, 2));
-			} elseif ($count === 2) {
-				// 2 columns: no number prefix, use both as-is
-				$rows[] = array_map('trim', $cols);
-			} //else we ignore current line since we need a library/location code & date
 		}
-
-		return $rows;
-	}
-
-	private function getDatesForDayOfWeek(string $dayName): array {
-		$map = [
-			'mon' => 'Monday',
-			'tue' => 'Tuesday',
-			'wed' => 'Wednesday',
-			'thu' => 'Thursday',
-			'fri' => 'Friday',
-			'sat' => 'Saturday',
-			'sun' => 'Sunday',
-		];
-
-		$dayName = $map[strtolower(substr($dayName, 0, 3))] ?? $dayName;
-
-		$year      = date('Y');
-		$startDate = new DateTime("first $dayName of January $year");
-		$endDate   = new DateTime("$year-12-31");
-		$interval  = new DateInterval('P7D');
-		$dates     = [];
-
-		while ($startDate <= $endDate) {
-			$dates[] = $startDate->format('Y-m-d');
-			$startDate->add($interval);
-		}
-
-		return $dates;
+		return $holidaysAdded;
 	}
 
 	/** @noinspection PhpUnused */
