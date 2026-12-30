@@ -1706,6 +1706,19 @@ abstract class DataObject implements JsonSerializable {
 
 				$logger->log("Forcing regrouping because $propertyName on $objectType ($objectId) was $operation from '$safeOldValue' to '$safeNewValue' by user $userId$additionalContext.", Logger::LOG_ALERT);
 			}
+			if (!empty($propertyStructure['forcesListReindex'])) {
+				require_once ROOT_DIR . '/sys/UserLists/ListIndexingSettings.php';
+				global $logger;
+				ListIndexingSettings::forceFullUpdate();
+
+				$objectType = get_class($this);
+				$objectId = $this->getPrimaryKeyValue() ?: 'new';
+				$userId = UserAccount::getActiveUserId() ?: 'system';
+				$additionalContext = $additionalInfo ? " ($additionalInfo)" : '';
+
+				//Values are not logged because this flag is also used for API keys.
+				$logger->log("Forcing full list index because $propertyName on $objectType ($objectId) was $operation by user $userId$additionalContext.", Logger::LOG_ALERT);
+			}
 		}
 	}
 
