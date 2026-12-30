@@ -718,58 +718,7 @@ abstract class MarcRecordProcessor {
 
 	@SuppressWarnings("unused")
 	protected void loadTargetAudiences(AbstractGroupedWorkSolr groupedWork, org.marc4j.marc.Record record, RecordInfo recordInfo, ArrayList<ItemInfo> printItems, String identifier, String unknownAudienceLabel) {
-		Set<String> targetAudiences = new LinkedHashSet<>();
-		try {
-			String leader = record.getLeader().toString();
-
-			ControlField ohOhEightField = (ControlField) record.getVariableField(8);
-			ControlField ohOhSixField = (ControlField) record.getVariableField(6);
-
-			// check the Leader at position 6 to determine the type of field
-			char recordType = Character.toUpperCase(leader.charAt(6));
-			char bibLevel = Character.toUpperCase(leader.charAt(7));
-			// Figure out what material type the record is
-			if ((recordType == 'A' || recordType == 'T')
-					&& (bibLevel == 'A' || bibLevel == 'C' || bibLevel == 'D' || bibLevel == 'M') /* Books */
-					|| (recordType == 'M') /* Computer Files */
-					|| (recordType == 'C' || recordType == 'D' || recordType == 'I' || recordType == 'J') /* Music */
-					|| (recordType == 'G' || recordType == 'K' || recordType == 'O' || recordType == 'R') /*
-																																																 * Visual
-																																																 * Materials
-																																																 */
-					) {
-				char targetAudienceChar;
-				if (ohOhSixField != null && ohOhSixField.getData().length() > 5) {
-					targetAudienceChar = Character.toUpperCase(ohOhSixField.getData().charAt(5));
-					if (targetAudienceChar != ' ') {
-						targetAudiences.add(Character.toString(targetAudienceChar));
-						if (groupedWork != null && groupedWork.isDebugEnabled()) {groupedWork.addDebugMessage("Target audience determined by 006/5", 2);}
-					}
-				}
-				if (targetAudiences.isEmpty() && ohOhEightField != null && ohOhEightField.getData().length() > 22) {
-					targetAudienceChar = Character.toUpperCase(ohOhEightField.getData().charAt(22));
-					if (targetAudienceChar != ' ') {
-						targetAudiences.add(Character.toString(targetAudienceChar));
-						if (groupedWork != null && groupedWork.isDebugEnabled()) {groupedWork.addDebugMessage("Target audience determined by 008/22", 2);}
-					}
-				} else if (targetAudiences.isEmpty()) {
-					targetAudiences.add(unknownAudienceLabel);
-					if (groupedWork != null && groupedWork.isDebugEnabled()) {groupedWork.addDebugMessage("Target audience " + unknownAudienceLabel + " because 006/5 and 008/22 did not exist", 2);}
-				}
-			} else {
-				if (groupedWork != null && groupedWork.isDebugEnabled()) {groupedWork.addDebugMessage("Target audience unknown based on Leader 6/7", 2);}
-				targetAudiences.add(unknownAudienceLabel);
-			}
-		} catch (Exception e) {
-			// leader not long enough to get target audience
-			logger.debug("ERROR in getTargetAudience ", e);
-			targetAudiences.add(unknownAudienceLabel);
-		}
-
-		if (targetAudiences.isEmpty()) {
-			if (groupedWork != null && groupedWork.isDebugEnabled()) {groupedWork.addDebugMessage("Target audience is " + unknownAudienceLabel + " because 006/5 and 008/22 were both blank", 2);}
-			targetAudiences.add(unknownAudienceLabel);
-		}
+		Set<String> targetAudiences = TargetAudienceParser.getTargetAudienceCodes(groupedWork, record, unknownAudienceLabel, logger);
 
 		LinkedHashSet<String> translatedAudiences;
 		if (settings == null) {
