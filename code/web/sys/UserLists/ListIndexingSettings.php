@@ -48,4 +48,20 @@ class ListIndexingSettings extends DataObject {
 		self::$_objectStructure[$context] = $structure;
 		return self::$_objectStructure[$context];
 	}
+
+	/**
+	 * Request that all lists be reindexed the next time the list indexer runs.
+	 *
+	 * @return void
+	 */
+	public static function forceFullUpdate(): void {
+		$settings = new ListIndexingSettings();
+		if ($settings->find(true)) {
+			//Use __set so only runFullUpdate is saved and the timestamps kept by the indexer are not overwritten.
+			$settings->__set('runFullUpdate', 1);
+			if ($settings->hasChanges()) {
+				$settings->update();
+			}
+		}
+	}
 }
